@@ -34,8 +34,7 @@ app.add_middleware(
     https_only=settings.AUTH_COOKIE_SECURE,
 )
 
-from app.routers import asset, asset_tag, auth, notes, team, team_asset, team_member, user, user_team_permission, permission, tag, views  # 匯入路由模組
-app.include_router(notes.router) # 註冊 notes 路由
+from app.routers import asset, asset_tag, auth, team, team_asset, team_member, user, user_team_permission, permission, tag, views  # 匯入路由模組
 app.include_router(asset.router) # 註冊 assets 路由
 app.include_router(asset_tag.router) # 註冊 asset-tags 路由
 app.include_router(auth.router) # 註冊 authentication 路由

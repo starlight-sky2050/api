@@ -16,8 +16,8 @@ class AssetRepository:
     def get_by_id(self, aid: int) -> Asset | None:
         return self.session.get(Asset, aid)
 
-    def create_asset(self, asset_data: dict[str, Any]) -> Asset:
-        asset = Asset(**asset_data)
+    def create_asset(self, asset_data: dict[str, Any], owner_id: int) -> Asset:
+        asset = Asset(**asset_data, owner_id=owner_id)
         self.session.add(asset)
         self.session.commit()
         self.session.refresh(asset)

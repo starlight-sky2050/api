@@ -38,18 +38,6 @@ A :
   4. 掛載靜態檔案：`app.mount("/", ...)`。
 * **不該寫**：不要把幾十個 API 的具體商業邏輯全部塞在這裡，API 應該拆去 `routers/` 裡面寫。
 
----
-
-Q : FastAPI 收到 POST 資料後，資料真的會寫進資料庫嗎？關掉網站再重開，資料還會在嗎？
-
-A :
-
-要看 POST API 的實作。這個專案的 `POST /api/note` 會呼叫 repository 執行 `INSERT`，並用 `connection.commit()` 提交交易；只要 PostgreSQL 的資料庫沒有被清空或重建，關閉瀏覽器或重新啟動 FastAPI 後，資料仍會保留，可以用 `GET /api/note` 再查詢。
-
-但 `POST /api/items` 目前只把收到的內容放進回應，沒有執行資料庫寫入，所以重開後不會保留。判斷資料是否真的保存，可以檢查 API 是否執行資料庫寫入並提交交易，而不只看它有沒有回傳成功訊息。
-
----
-
 Q : 這次新增 Team、User、Permission、Tag 實體時，完整需求與分層規範是什麼？
 
 A :
@@ -151,7 +139,8 @@ Q : 如何完成 Google OIDC 登入與 JWT Cookie 驗證？
 
 A :
 
-使用 Authlib 的 Google OpenID Connect discovery 與 `openid email profile` scope，透過 `/api/auth/google/login` 和 `/api/auth/google/callback` 完成登入；callback 只接受有 `sub`、email 且 `email_verified` 為 true 的 Google 使用者，並以 `google_sub` upsert 到 `public.member`。`app/core/security.py` 以固定 HS256、issuer `wke-api`、必要的 `sub/iss/iat/exp` claims 建立及驗證 JWT，支援 HttpOnly Cookie 或 Bearer Header，並在每個請求查詢資料庫確認 member 仍存在。新增 `/api/auth/me` 與 `/api/auth/logout`，在 `main.py` 加入 SessionMiddleware 與 auth router；依專案登入規格，也以 `get_current_member` 保護 Notes Router，匿名請求在連資料庫前回傳 401。JWT/Session secrets 必須不同且至少 32 字元，正式 HTTPS 環境須啟用 Secure Cookie。`public.member` ORM 隨既有建表流程建立，並更新依賴與 `.env.example`。
+使用 Authlib 的 Google OpenID Connect discovery 與 `openid email profile` scope，透過 `/api/auth/google/login` 和 `/api/auth/google/callback` 完成登入；callback 只接受有 `sub`、email 且 `email_verified` 為 true 的 Google 使用者，並以 `google_sub` upsert 到 `public.member`。`app/core/security.py` 以固定 HS256、issuer `wke-api`、必要的 `sub/iss/iat/exp` claims 建立及驗證 JWT，支援 HttpOnly Cookie 或 Bearer Header，並在每個請求查詢資料庫確認 member 仍存在。新增 `/api/auth/me` 與 `/api/auth/logout`，在 `main.py` 加入 SessionMiddleware 與 auth router；依專案登入規格，也以 `get_current_member` 保護 Notes Router，匿名請求在連資料庫前回傳 401。JWT/Session secrets 必須不同且至少 32 字元，正式 HTTPS 環境須啟用 Secure Cookie。`public.member` ORM 隨既有建表流程建立，並更新依賴與 `.env.example`。****使用 Authlib 的 Google OpenID Connect discovery 與 `openid email profile` scope，透過 `/api/auth/google/login` 和 `/api/auth/google/callback` 完成登入；callback 只接受有 `sub`、email 且 `email_verified` 為 true 的 Google 使用者，並以 `google_sub` upsert 到 `public.member`。`app/core/security.py` 以固定 HS256、issuer `wke-api`、必要的 `sub/iss/iat/exp` claims 建立及驗證 JWT，支援 HttpOnly Cookie 或 Bearer Header，並在每個請求查詢資料庫確認 member 仍存在。新增 `/api/auth/me` 與 `/api/auth/logout`，在 `main.py` 加入 SessionMiddleware 與 auth router；依專案登入規格，也以 `get_current_member` 保護 Notes Router，匿名請求在連資料庫前回傳 401。JWT/Session secrets 必須不同且至少 32 字元，正式 HTTPS 環境須啟用 Secure Cookie。`public.member` ORM 隨既有建表流程建立，並更新依賴與 `.env.example`。****
+
 ---
 
 Q : 如何將認證身份改為核心使用者 `users` 加 Google 第三方綁定 `member` 的雙表架構？
@@ -159,3 +148,11 @@ Q : 如何將認證身份改為核心使用者 `users` 加 Google 第三方綁�
 A :
 
 Google callback 以 `google_sub` 查找或建立綁定，在單一 SQLAlchemy transaction 內建立/更新核心使用者和 `public.member`，Google 登入回傳 `users.id` 作為 JWT `sub`。`GET /api/auth/me` 驗證 JWT 簽章與期限後，以 `users.id` LEFT JOIN `member` 取得 `id/name/email/picture`；核心使用者不存在時回傳 401。為保留既有指向 `users.uid` 的外鍵，`users.id` 維持與 `uid` 同值，舊式 username/email/password 欄位改為可空；新增 `member.user_id` 唯一外鍵。舊資料庫需先執行 `psql/migrations/20261025_users_member_identity.sql`。JWT issuer 版本化，舊 member ID token 需要重新登入。驗證包括 Python 編譯、PostgreSQL ORM DDL 編譯、repository 新增/更新與 profile 查詢路徑、JWT 驗證和 `/api/auth/me` 缺少使用者時的 401；尚未連實際 PostgreSQL 執行 migration。
+
+---
+
+Q : 如何將 `POST /api/assets` 綁定 JWT 驗證並由後端自動設定資產擁有者？
+
+A :
+
+將建立資產時的 `owner_id` 從 `AssetCreate` 輸入移除，改由已驗證的 JWT 使用者注入。`app/routers/asset.py` 的 `POST /api/assets` 使用 `Depends(get_current_user)`取得 `current_user`，從 `current_user["id"]` 傳入 Repository 的 `create_asset()`。`app/repositories/asset.py` 的方法簽章改為接受 `asset_data: dict[str, Any]` 與 `owner_id: int`，建立 ORM `Asset` 時將 `owner_id` 一併寫入 `assets` 表。既有 `get_current_user`會驗證 Authorization Bearer Token 或 HttpOnly Cookie，缺少 Token、Token 無效、簽章或期限錯誤及使用者不存在時回傳 `401 Unauthorized`。已編譯驗證三個修改檔案並確認無診斷錯誤，且沒有其他程式呼叫舊的 Repository 建立簽章。

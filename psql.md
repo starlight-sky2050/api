@@ -1344,3 +1344,5 @@ callback URL 直接在瀏覽器開啟時沒有 Google 返回的有效 state/code
 ## 心得
 
 做完初步的 Google OAuth / JWT 登入後，我建立了一張 member 來存第三方登入的資訊，但因為系統原本就有 `users`表記錄基本資料，我決定將計就計，把兩者拆成系統核心 users 和第三方綁定 member 的架構。使用者第一次用 Google 登入時，後端會先在 users 建立一筆主紀錄，再把 Google profile 寫入 member 並建立外鍵關聯，讓後續的 JWT sub 統一採納核心 users.id。在這個過程中我也遇到 email 與 password 的重複問題：如果直接強制每個 users 都填密碼，Google 登入就會卡住，但如果把 password 和 email 的條件放寬，將 password 設為可空值，就能同時兼顧一般帳密註冊與 Google OIDC 登入。保留這兩個欄位能為未來的擴充留下很大的操作空間。
+
+測試

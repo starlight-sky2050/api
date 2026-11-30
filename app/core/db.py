@@ -9,7 +9,7 @@ from collections.abc import Generator
 from functools import lru_cache
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -43,16 +43,18 @@ def _get_session_factory() -> sessionmaker[Session]:
 def create_db_tables() -> None:
     """Create the registered ORM tables if they do not already exist."""
 
+    inspector = inspect(_get_engine())
+    if inspector.has_table("user_teams"):
+        raise RuntimeError("Legacy user_teams table detected; run alembic upgrade head before starting the API")
+
     from app.models.asset import Asset
     from app.models.asset_tag import AssetTag
     from app.models.member import Member
-    from app.models.permission import Permission
     from app.models.tag import Tag
     from app.models.team import Team
     from app.models.team_asset import TeamAsset
     from app.models.user import User
     from app.models.user_team import UserTeam
-    from app.models.user_team_permission import UserTeamPermission
 
     Base.metadata.create_all(
         bind=_get_engine(),
@@ -63,9 +65,8 @@ def create_db_tables() -> None:
             TeamAsset.__table__,
             User.__table__,
             Member.__table__,
-            Permission.__table__,
             Tag.__table__,
-            UserTeamPermission.__table__,
+            UserTeam.__table__,
         ],
     )
 

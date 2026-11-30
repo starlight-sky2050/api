@@ -156,3 +156,250 @@ Q : 如何將 `POST /api/assets` 綁定 JWT 驗證並由後端自動設定資產
 A :
 
 將建立資產時的 `owner_id` 從 `AssetCreate` 輸入移除，改由已驗證的 JWT 使用者注入。`app/routers/asset.py` 的 `POST /api/assets` 使用 `Depends(get_current_user)`取得 `current_user`，從 `current_user["id"]` 傳入 Repository 的 `create_asset()`。`app/repositories/asset.py` 的方法簽章改為接受 `asset_data: dict[str, Any]` 與 `owner_id: int`，建立 ORM `Asset` 時將 `owner_id` 一併寫入 `assets` 表。既有 `get_current_user`會驗證 Authorization Bearer Token 或 HttpOnly Cookie，缺少 Token、Token 無效、簽章或期限錯誤及使用者不存在時回傳 `401 Unauthorized`。已編譯驗證三個修改檔案並確認無診斷錯誤，且沒有其他程式呼叫舊的 Repository 建立簽章。
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Q : 前端對話中曾要求實作哪些功能？
+
+A :
+
+前端工作區位於 `webui-lab`，使用原生 HTML、CSS 與 `js/app.js`，沿用既有 `makeElement` DOM輔助函式，不引入外部 UI 框架。主要完成新增資產 Modal、建立與加入團隊 Modal、資產詳情 `/assets/:id`、團隊工作區 `/teams/:id`、團隊設定、邀請代碼複製、解散確認、成員權限與動態成員數量。前端路由使用 `history.pushState`、`popstate`與 `renderRoute()`。
+
+---
+
+Q : 如何清理舊 Notes、Psycopg連線與 Repository？
+
+A :
+
+刪除 `app/core/db_test.py`、`app/repositories/notes.py`、`app/routers/notes.py`、`app/schemas/notes.py`。修正 `app/core/db.py`移除直接 Psycopg connection 與 `get_db_connection()`，保留 SQLAlchemy Session；修正 `app/main.py`移除 Notes Router import與註冊。全域搜尋確認無殘留舊 Psycopg import、Connection dependency或 Notes引用。執行 `python -m compileall -q app`成功。
+
+---
+
+Q : 如何擴充 User模型與個人資料 API？
+
+A :
+
+在 `app/models/user.py`新增 nullable的 `avatar_url`與 `bio` Text欄位。在 `app/schemas/user.py`新增 `UserProfileResponse`與 `UserProfileUpdate`。在 `app/routers/user.py`新增 JWT保護的 `GET /api/users/me`與 `PATCH /api/users/me`。PATCH僅允許更新display_name、bio、avatar_url。`app/repositories/user.py`的單次查詢使用 scalar subquery計算asset_count與team_count，並加入member email與picture fallback。新增 `psql/migrations/20261108_user_profile_fields.sql`。
+
+---
+
+Q : `GET /api/users/me`出現 `column users.uid does not exist`時如何修正？
+
+A :
+
+修正Repository主查詢與所有子查詢，統一使用 `User.id`：主欄位改為 `User.id.label("id")`、WHERE改為 `User.id == user_id`、資產計數改為 `Asset.owner_id == User.id`、團隊計數改為 `UserTeam.uid == User.id`、Member關聯改為 `Member.user_id == User.id`。回傳中計算 `profile_id = row["id"]`及 `user_code = f"{profile_id:010d}"`，Router直接建立Response，不重複格式化。
+
+資料庫套用migration後確認`avatar_url`、`bio`、`id`欄位存在。以使用者ID 8建立JWT呼叫API，回傳HTTP 200。結果包含`id=8`、`user_code="0000000008"`、email、display_name、頭像fallback、bio、asset_count與team_count。原本的 `users.uid does not exist`錯誤已消失。
+
+---
+
+Q : 如何將 `GET /api/users/me`串接至前端 Topbar、UserMenu與 ProfileView？
+
+A :
+
+前端位於 `webui-lab/js/app.js`，新增 `fetchUserProfile()`呼叫相對路徑 `GET /api/users/me`，使用現有 JWT 待在 localStorage的常見 Token鍵或 `access_token` Cookie建立 Bearer Authorization Header，並設定 `credentials: "include"`。取得資料後更新 Topbar名稱與頭像、UserMenu名稱與email、`/profile`頁面的名稱、專屬編號、email、bio、asset_count與team_count。新增原生編輯個人資料Modal，送出 `PATCH /api/users/me`更新display_name與bio，成功後重新呼叫GET並刷新介面。樣式只修改必要的index、CSS與app.js，沿用makeElement建立節點。前端語法已由 `node --check js/app.js`驗證通過。
+
+---
+
+Q : `PATCH /api/users/me`修正主鍵查詢後仍出現資料庫欄位錯誤，如何處理？
+
+A :
+
+檢查實際 PostgreSQL `users` 資料表欄位後確認沒有 `username`欄位，因此移除 `User` Model 中不存在的 `username`映射；主鍵維持為 `id`。`UserRepository.get_by_id()`與`update()`改用 `session.get(User, user_id)`及傳入的使用者ID查詢，不再引用`User.uid`或`users.uid`。一般使用者回應Schema同步改為`id`欄位。以user ID 8的JWT重新驗證：GET、PATCH、重新GET、還原四次API呼叫均回傳HTTP 200；PATCH成功更新並讀回`display_name`與`bio`，測試值已還原。
+
+---
+
+Q : Google登入時如何避免覆蓋使用者自訂的display_name與avatar_url？
+
+A :
+
+修正 `app/repositories/member.py` 的 Google OAuth upsert邏輯。已有 `member/google_sub` 的Existing User不再執行 `UPDATE users SET display_name = Google name`，因此保留資料庫中的自訂名稱；只有新建立 `users`紀錄時才使用Google回傳的name作為預設display_name，若name為空則fallback為email前綴。Existing User的 `avatar_url`使用 `COALESCE(avatar_url, :picture)`，僅在欄位為空時填入Google picture；已有自訂頭像不會被覆蓋。Member資料仍同步email、email_verified，並保留既有picture/name。實際資料庫驗證Existing User自訂名稱與自訂頭像均保留，空頭像則成功填入Google picture；Python編譯與`git diff --check`通過。
+
+---
+
+Q : 如何修正新增資產時引用不存在的 `users.uid`，並補上資產刪除 API？
+
+A :
+
+`app/models/asset.py` 將 `owner_id` 外鍵改為 `users.id`，並確認資產主鍵是自動遞增的 `aid`。`app/repositories/asset.py` 使用 `aid` 實作 `get_by_id()`、`create()`、`update()`與`delete()`，保留 `create_asset()`作為舊呼叫相容介面。`app/routers/asset.py`新增 JWT 驗證的 `DELETE /api/assets/{aid}`，先檢查資產存在，再比對 `asset.owner_id`與目前使用者 ID；非擁有者收到指定403，擁有者刪除成功回傳 `{"detail":"Asset deleted successfully"}`，不存在回傳404。Python編譯與diff檢查通過，實際API驗證POST 201、非擁有者DELETE 403、擁有者DELETE 200、刪後GET 404。
+
+---
+
+Q : 前端如何將資產 API 串接至倉庫、建立 Modal 與資產詳情？
+
+A :
+
+`webui-lab/js/app.js`改由 `GET /api/assets`載入並渲染 Dashboard與倉庫資產，新增 `POST /api/assets` Modal提交流程，並以`GET /api/assets/{aid}`載入詳情。新增資產Modal欄位對應`asset_name`、`description`、`path`、`poly_count`、`vert_count`與`texture_resolution`，名稱與路徑未填時禁止送出，成功後刷新清單。詳情頁顯示資產規格與檔案路徑；只有 API 回傳的`owner_id`等於登入者`id`才顯示刪除按鈕，確認後呼叫DELETE並返回`/assets`。由於原本 `AssetResponse`未包含owner_id，經確認後同步在`app/schemas/asset.py`加入該欄位。前端使用既有`makeElement()`與Bearer/Cookie認證，不引入框架。驗證包含瀏覽器 mock API測試卡片、詳情、建立後刷新及刪除流程；FastAPI實測清單與詳情含owner_id、POST 201、DELETE 200，新增測試資產已清除。`node --check`、`python -m compileall`及`git diff --check`通過。
+
+---
+
+Q :
+
+請幫我將系統的資產儲存方式升級為「串接使用者個人 Google Drive (`drive.file` 權限)」，目前暫時不需實作 Three.js 預覽渲染，專注於檔案上傳、雲端儲存、容量讀取與下載/刪除：
+
+⚠️ 請嚴格遵守以下開發限制規範：
+
+1. 前端程式碼請依照現有 ES Modules 架構修改（`js/views/assetsView.js`、`js/views/dashboardView.js`、`js/core/api.js`），沿用 `makeElement` 輔助函式。
+2. 資料庫欄位新增請同步更新 SQLAlchemy Model 與撰寫對應的 Alembic Migration 腳本。
+
+### 一、 資料庫與 OAuth 登入權限升級：
+
+1. `users` 資料表 (`app/models/user.py`)：
+
+   - 新增 `google_refresh_token: Mapped[str | None] = mapped_column(String(500), nullable=True)` 欄位，用來保存離線存取憑證。
+   - 產生並套用 Alembic Migration。
+2. Google OAuth 登入流程 (`app/routers/auth.py` 或 OIDC 設定)：
+
+   - 在授權請求的 `scope` 中加入 `https://www.googleapis.com/auth/drive.file`。
+   - 在授權網址參數加上 `access_type="offline"` 與 `prompt="consent"`，確保登入回調時能取得 `refresh_token` 並寫入該使用者的 `users.google_refresh_token` 欄位。
+
+### 二、 後端 Google Drive 服務與資產 API (`app/services/gdrive.py` & `app/routers/asset.py`)：
+
+1. 建立 Google Drive 服務模組 (`app/services/gdrive.py`)：
+
+   - 利用使用者的 `google_refresh_token` 初始化 Drive v3 Service。
+   - 實作 `upload_to_drive(user, file: UploadFile)`：自動在該使用者的 Google 雲端根目錄尋找或建立名為 `FORM_3D_Assets` 的資料夾，將上傳的檔案存進去，回傳 `(drive_file_id, web_view_link, file_size_bytes)`。
+   - 實作 `delete_from_drive(user, drive_file_id)`：當資產被刪除時同步刪除雲端檔案。
+   - 實作 `get_drive_quota(user)`：呼叫 Drive API `about().get(fields="storageQuota")` 取得使用者真實的已用容量與總容量。
+2. 改造資產端點 (`app/routers/asset.py`)：
+
+   - 修改 `POST /api/assets` 為支援 `multipart/form-data` 接收真實檔案 (`file: UploadFile = File(...)`) 以及表單欄位 (`asset_name`, `description`, `poly_count`, `vert_count`, `texture_resolution`)。
+   - 上傳至 Google Drive 後，將回傳的 `drive_file_id` 存入 `assets.path`（或新增 `drive_file_id` 欄位），並將檔案資訊寫入 PostgreSQL。
+   - 修改 `DELETE /api/assets/{aid}`：在擁有者驗證通過後，同步呼叫 `delete_from_drive` 清理雲端檔案。
+   - 新增 `GET /api/users/me/storage` 端點：回傳當前使用者的 Google Drive 真實容量資訊（若未綁定 Google 帳號則回傳預設本地計算值）。
+
+### 三、 前端上傳表單與容量進度條串接 (`js/views/assetsView.js` & `js/views/dashboardView.js`)：
+
+1. 「+ 新增資產 Modal」(`js/views/assetsView.js`)：
+
+   - 將原本手動輸入「檔案路徑」的文字框，改為 `<input type="file">` 檔案選擇器（支援選取 `.glb`, `.gltf`, `.fbx`, `.obj`, `.zip` 等檔案）。
+   - 點擊【建立】時使用 `FormData` 打包檔案與表單欄位，發送 `POST /api/assets`（注意：使用 `FormData` 時瀏覽器會自動帶入 `multipart/form-data` boundary，請勿手動寫死 `Content-Type: application/json`）。
+   - 上傳期間顯示「正在上傳至 Google 雲端...」Loading 狀態，完成後關閉 Modal 並刷新倉庫清單。
+2. 左下角儲存空間進度條 (`dashboardView.js` / 全域 Sidebar)：
+
+   - 呼叫 `GET /api/users/me/storage` 取得真實的已用 GB 與總配額 GB，動態更新進度條寬度與文字顯示。
+
+完成後請在輸出結果的最下方，使用 `[Event → Function → DOM Change]` 格式詳細向我說明改動內容。
+
+A（進度）:
+
+我會先確認現有登入、資產 API、前端與資料庫遷移流程，再依現有架構完成整合並驗證；實際套用遷移前也會確認可用的資料庫設定。
+
+A（進度）:
+
+目前前端位於另一個工作目錄，且兩邊都有既有未提交修改；我會保留並整合這些修改。既有資產只有路徑、沒有檔案大小，因此新舊資產會分別處理，避免誤刪舊資料。
+
+A（進度）:
+
+接下來會完成 Drive 上傳、下載與刪除的完整路徑，並讓容量查詢失敗時明確顯示錯誤，而不是冒充本地配額。舊版僅記錄路徑的資產不會被當成 Drive 檔案刪除。
+
+A（進度）:
+
+資料庫遷移已套用並確認欄位存在；目前後端整合測試已通過。接下來會檢查實際瀏覽器中的上傳表單、容量顯示與下載互動，並補上部署及舊資料限制說明。
+
+A :
+
+已完成 Drive 整合，並套用 Alembic 遷移。7 項後端測試與瀏覽器模擬測試通過；**尚未以真實 Google 帳號驗證**。請啟用 Drive API，並重新登入授權。舊版僅記錄路徑的資產無法下載。
+
+[Google 登入 → `google_callback` → 重導頁面並載入使用者資料]
+[選檔並建立 → `createAssetFromModal` → 顯示上傳中、完成後關閉視窗並刷新清單]
+[載入容量 → `refreshStorage` → 更新側欄與總覽進度條]
+[下載／刪除 → 資產 API → 下載原檔或刷新清單與容量]
+
+---
+
+Q :
+
+在執行 `POST /api/assets` 上傳至 Google Drive 時，`app/services/gdrive.py` 第 46 行報錯：
+`TypeError: Got an unexpected keyword argument page_size`
+
+請幫我修復 `app/services/gdrive.py`：
+
+1. 將 `service.files().list(...)` 中的參數 `page_size` 改為 Google Drive API v3 正確的駝峰式命名 `pageSize`（例如 `pageSize=1`）。
+2. 順便檢查整支 `app/services/gdrive.py` 中所有呼叫 Google Drive API 的方法（如 `files().list`、`files().create`、`files().get`、`files().delete`、`about().get`），確保所有參數名稱皆符合 camelCase 規範（例如 `pageSize`、`fields`、`supportsAllDrives`、`media_body` 等），避免出現 Python snake_case 參數報錯。
+
+修復完成後請列出修改的行數與內容。
+
+A（進度）:
+
+我會先以實際安裝的 Drive v3 client 檢查各方法可接受的參數，修正後加入能重現此錯誤的測試。
+
+A :
+
+已修復：
+
+- `app/services/gdrive.py:50`：`page_size=1` 改為 `pageSize=1`。
+- `tests/test_drive_assets.py:130`：新增 Drive client 參數回歸測試；另於第 7–8 行加入測試所需匯入。
+
+其餘呼叫參數已確認可被 client 接受；`media_body` 是 Python client 的正確寫法。8 項測試通過，未連線真實 Drive。
+
+---
+
+## 團隊細粒度權限系統
+
+Q：
+
+依現有 `Permission`、`UserTeam` 與 `UserTeamPermission` 架構，建立團隊資產下載、上傳、移除及副管理員權限；後端需執行成員資格及權限檢查，前端依權限顯示操作與成員權限勾選框。
+
+決策：
+
+- 舊 `asset_download` 授權遷移至 `asset:download`；舊 `team_admin` 不自動升級為副管理員，避免增加權限，由管理員重新指派。
+- 暫時保留可重複使用的邀請碼加入方式；未來再實作需要副管理員同意才能加入。邀請碼可被轉傳，隱藏邀請碼無法撤銷先前已分享的代碼。
+
+A：
+
+- `app/core/permissions.py`：定義 `asset:download`、`asset:upload`、`asset:delete`、`team:sub_admin`，新增 `check_team_permission`；團隊管理員具備全部權限，其他使用者必須是成員且具備對應權限。
+- `alembic/versions/20261122_team_permissions.py`：以可重複執行方式新增權限代碼並複製舊下載授權；遷移已套用至 PostgreSQL，版本為 `20261122_team_permissions`。
+- 資產下載：資產擁有者直接放行；其他使用者須在任一關聯團隊具有下載權限，或為該團隊管理員。下載使用資產擁有者的 Google Drive 憑證。
+- 團隊資產：分享需具備上傳權限且只能分享自己擁有的資產；新舊移除端點均需刪除權限，且只移除團隊關聯，不刪除原始資產或 Drive 檔案。
+- 團隊管理：管理員或副管理員可編輯團隊及管理非管理員成員；禁止移除管理員，只有管理員可解散團隊或指派、撤銷副管理員權限。
+- `PUT /api/teams/{tid}/members/{target_uid}/permissions`：原子更新四種受管理權限，保留其他自訂權限；舊權限端點同樣禁止變更管理員權限及繞過授權規則。
+- 團隊資產、成員及資產檢視端點加入成員驗證；一般成員的團隊回應不包含邀請碼。系統權限代碼受保護，不能透過一般權限 API 修改或刪除。
+- `C:\webui-lab\js\views\teamsView.js` 及樣式：管理員顯示全權限徽章；其他成員顯示四個勾選框，依操作者權限停用。修改失敗時還原勾選；分享、移除、設定、邀請、解散及離開操作依角色顯示。
+- 更新 `README.md` 說明權限、遷移及邀請碼限制。
+
+驗證：23 項自動測試通過，包括權限防越權、舊端點、團隊資產操作及遷移冪等性；瀏覽器以模擬 API 驗證權限勾選、失敗還原與按鈕顯示。
+
+[開啟團隊 → 載入成員與權限 → 顯示管理員徽章及可用操作]
+[勾選權限 → 驗證並更新成員權限 → 顯示結果；失敗時還原勾選]
+[分享、下載或移除 → 驗證團隊權限 → 更新資產清單或下載檔案]
+[編輯、踢除或解散 → 驗證管理角色 → 顯示或執行允許的操作]
+
+---
+
+## RustFS 儲存與團隊權限重構
+
+Q：
+
+請從頭重構儲存與權限架構，徹底移除 Google Drive 雲端儲存及 `Permission`、`UserTeamPermission` 資料表，改用 RustFS（S3 相容物件儲存）與 5 分鐘限時預簽章網址，並將團隊權限扁平化為 `UserTeam` 上的 Boolean 欄位。前端沿用 ES Modules 與 `makeElement`；保留 `app/services/mesh_analyzer.py`。
+
+具體需求：
+
+1. 移除舊 Drive 服務、權限模型與 Drive 測試，清理相關匯入及路由。
+2. 移除 `users.google_refresh_token`，以 `assets.object_key` 取代 `drive_file_id`；`user_team` 保留 `is_owner`，新增預設為 `False` 的 `is_sub_admin`、`can_download`、`can_upload`、`can_delete`。建立並套用 Alembic 遷移。
+3. 建立 RustFS 服務，透過環境變數設定 S3 endpoint、存取金鑰、bucket 與 region；bucket 保持私有，支援建立 bucket、上傳、刪除及產生 300 秒有效且帶下載檔名的預簽章網址。
+4. 管理員擁有全部團隊權限；副管理員繼承三項資產權限並可管理一般成員，但不可修改或踢除管理員、指派副管理員或解散團隊。權限更新端點接收四個布林欄位，副管理員啟用時強制儲存三項資產權限。團隊清單應正確顯示成員總數。
+5. 資產上傳先分析再存入 RustFS；下載須驗證擁有權或團隊下載權限，並回傳預簽章網址；僅資產擁有者可徹底刪除。個人空間以資料庫檔案大小總和計算，預設配額 10 GB。
+6. Google OAuth 僅要求 `openid email profile`，不強制 consent 或 offline access，登入後導向首頁。團隊成員權限以下拉選單與四個 checkbox 顯示；管理員顯示全權限徽章。資產下載由瀏覽器直連 RustFS。
+7. 完成後以 `[Event → Function → DOM Change]` 格式說明。
+
+決策：
+
+- 原資料庫有 4 筆 Google Drive 資產。使用者選擇不搬移檔案，接受遷移後這些資產無法下載；保留資產紀錄。
+- 實際資料庫的 `user_teams` 和 `user_team_permissions` 由其他 PostgreSQL 角色擁有；應用程式角色無權執行遷移。使用者目前無法以具備權限的角色套用遷移。
+
+A：
+
+- 移除 Drive 儲存、舊權限模型及相關路由，保留 mesh analyzer；Google OAuth 不再索取 Drive 權限或保存 refresh token。
+- 新增 `app/services/storage.py`：私有 bucket 檢查及建立、S3 上傳與刪除，以及 300 秒 S3v4 預簽章下載網址。
+- 新增 `alembic/versions/20261129_rustfs_flat_permissions.py`：將 `user_teams` 改名為 `user_team`、轉換既有受支援的權限、移除舊權限表和 Drive 欄位，新增 `object_key`。舊 `team_admin` 不自動提升為副管理員，自訂權限不保留；Drive 檔案不搬移，遷移不可逆。
+- 團隊 API 使用布林權限及角色檢查；只有管理員可管理副管理員，副管理員可管理一般成員。資產上傳、下載、刪除及個人空間查詢改用 RustFS 與資料庫大小。
+- 前端權限選單儲存四個布林值；副管理員勾選時自動勾選並鎖定三項資產權限。下載改為取得網址後直連 RustFS；儲存空間畫面移除 Drive 重新授權提示。
+- 9 項自動測試通過；已實際驗證 RustFS 上傳及預簽章下載，也以 PostgreSQL 暫存資料表驗證遷移、權限轉換和相依 view。未驗證實際瀏覽器 UI。
+- **尚未完成實際資料庫遷移**：`alembic upgrade head` 因資料表擁有權不足而失敗，交易已回滾；確認應用程式資料庫仍在 `20261122_team_permissions`。需由有權限的角色對應用程式資料庫執行遷移；遷移前 API 會拒絕啟動。
+
+[點擊權限設定 → `teamsView` → 展開選單；副管理員勾選並鎖定三項資產權限]
+[點擊下載資產 → `assetsView` → 取得預簽章網址，瀏覽器直連下載]
+[登入成功 → `google_callback` → 導向首頁，不再要求 Drive 授權]
+[載入儲存資訊 → `updateStorageUI` → 顯示已用空間與 10 GB 配額]
+
+---

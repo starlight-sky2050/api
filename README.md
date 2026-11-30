@@ -160,14 +160,32 @@ The database connection, SQL repository, API router, and response schema are sep
 ## Google Sign-In
 
 The API supports Google OpenID Connect sign-in at `/api/auth/google/login`.
-Configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and the exact
-`GOOGLE_REDIRECT_URI` registered in Google Cloud Console. Set different random
-values of at least 32 characters for `JWT_SECRET_KEY` and `SESSION_SECRET_KEY`.
-Use `AUTH_COOKIE_SECURE=true` when serving over HTTPS; only local HTTP
-development should use `false`.
+Configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and use different
+random values of at least 32 characters for `JWT_SECRET_KEY` and
+`SESSION_SECRET_KEY`. The callback URL is generated from the request scheme and
+host. Session and login cookies use `SameSite=Lax` and are marked `Secure`
+when the external request uses HTTPS.
+
+Register each exact callback URL in Google Cloud Console, for example
+`http://127.0.0.1:7777/api/auth/google/callback` and
+`https://your-tunnel.trycloudflare.com/api/auth/google/callback`. Google
+requires an exact match; wildcard or changing tunnel hosts cannot be
+preauthorized with one wildcard URI. A new tunnel hostname must be registered,
+or use a stable domain.
+
+The app trusts forwarded proxy headers from all peers and uses the `Host`
+header for the callback URL. Restrict direct access to the application, and
+ensure the trusted proxy validates and forwards the intended host and scheme;
+otherwise clients can spoof forwarded headers. Uvicorn's proxy middleware does
+not rewrite the host from `X-Forwarded-Host`.
 
 The callback stores verified Google profiles in `public.member`, issues an
 HS256 JWT in an HttpOnly cookie, and redirects to `AUTH_SUCCESS_REDIRECT_URL`.
+The redirect defaults to `/`; set `AUTH_SUCCESS_REDIRECT_URL` to the homepage
+on the same cookie host when a different URL is required. Google sign-in requests
+only `openid email profile`; no Drive credentials are stored. A state mismatch
+redirects to `/?error=oauth_state`; restart sign-in if this
+occurs.
 `GET /api/auth/me` returns the current profile, and `POST /api/auth/logout`
 clears the authentication cookie.
 The `/api/note` endpoints require a valid JWT in that cookie or a Bearer
@@ -183,6 +201,90 @@ with the previous `member.id` subject must sign in again:
 ```powershell
 psql "$env:DATABASE_URL" -f .\psql\migrations\20261025_users_member_identity.sql
 ```
+
+Team names are not unique; apply the migration to existing databases to remove
+the previous `team_name` constraint:
+
+```powershell
+psql "$env:DATABASE_URL" -f .\psql\migrations\20261112_allow_duplicate_team_names.sql
+```
+
+## RustFS asset storage
+
+Configure `S3_ENDPOINT_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_NAME`
+and `S3_REGION` in `.env`. The endpoint must be reachable by both the API and
+the user's browser. The application creates the bucket if missing, without
+granting public access; keep an existing bucket private. Downloads use S3v4
+presigned URLs valid for 300 seconds, so protect the URL like a temporary credential.
+
+On an existing database, first apply the earlier SQL migrations described above
+and `psql\migrations\20261108_user_profile_fields.sql`, then run:
+
+```powershell
+python -m alembic upgrade head
+```
+
+Run the upgrade with a PostgreSQL role that owns the affected tables (or an
+administrator); the application role alone may lack `ALTER TABLE` privileges.
+Keep that administrative connection separate from the application's normal
+`DATABASE_URL`. The API refuses to start while the legacy `user_teams` table
+still exists.
+
+The first Alembic revision assumes the existing `users` and `assets` tables.
+The RustFS migration removes Drive credentials and file IDs and does not migrate
+the files. Back up or move any needed Drive assets before upgrading: existing
+Drive asset records remain but cannot be downloaded. This migration is irreversible.
+New uploads use `POST /api/assets` with multipart form fields `file`, `asset_name`,
+`description`, and optional `poly_count`, `tri_count`, `vert_count`, and
+`texture_resolution`. Positive manual counts and a nonempty manual resolution
+override analysis. The resolution should be in `widthxheight` form for POT detection. Files are
+stored in the private RustFS bucket; a multi-file glTF must be
+packaged as a zip. Owners can download the original file at
+`GET /api/assets/{aid}/download` and delete it with `DELETE /api/assets/{aid}`.
+Team owners have all permissions. Other members need `can_download` to
+download a team-shared asset, `can_upload` to share an asset they own, and
+`can_delete` to remove a team association (not the asset or object).
+`is_sub_admin` inherits all three asset permissions and permits editing team
+information, managing members, and modifying asset permissions; assigning it
+through the PUT endpoint also persists all three asset permissions. Only an owner can grant or revoke sub-admin or
+dissolve the team. No one can change an owner's permissions or remove an owner.
+`PUT /api/teams/{tid}/members/{uid}/permissions` takes
+`{"can_download":true,"can_upload":false,"can_delete":false,"is_sub_admin":false}`.
+The migration preserves existing recognized grants, but does not promote legacy
+`team_admin` grants or retain custom permission codes.
+
+Only owners and sub-admins can retrieve the team's reusable invite code. Joining
+still uses that code, so anyone who receives it can join or pass it on; hiding
+the code cannot revoke previously shared copies.
+
+After authorization, downloads return a presigned URL and the browser connects
+directly to RustFS. URLs cannot be revoked individually before expiry.
+
+The API does not move or infer files from legacy path-only assets; those assets
+can be deleted as records but cannot be downloaded by this endpoint.
+
+The existing `/api/views/teams/{tid}/members`, `/api/views/teams/{tid}/assets`,
+and `/api/views/users/{uid}/assets` endpoints query ORM tables directly; their
+URLs remain unchanged. The `20261130_drop_views` migration removes the three
+legacy PostgreSQL views with `CASCADE`. Review any downstream dependencies
+before upgrading, and run it using the views' owner or an administrator.
+
+Uploads are analyzed in memory before being sent to RustFS. GLB, self-contained
+glTF, OBJ, STL, and PLY models yield vertex and triangulated face counts; PNG,
+JPEG, WebP, and TGA images yield dimensions and power-of-two status. Embedded
+model textures are also detected when available. External glTF/OBJ dependencies
+are not uploaded or resolved by this single-file flow. For OBJ files,
+`poly_count` is the number of original four-vertex faces if any exist; otherwise
+it is estimated as `tri_count // 2`, including for triangle-only models. This
+estimate is not a measured quad count. Unsupported formats such as FBX and ZIP,
+or files that fail analysis, are still uploaded with zero counts and no texture;
+the failure is logged. Existing assets receive a default triangle count of zero
+and are not automatically reanalyzed.
+
+`GET /api/users/me/storage` sums recorded file sizes owned by the user and
+reports bytes and GiB (1024³ bytes per GiB) against a 10 GiB reference quota.
+Unknown legacy sizes are counted separately. The quota is informational and is
+not enforced on upload; retained legacy records also contribute their recorded sizes.
 
 ## Development Notes
 

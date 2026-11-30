@@ -2,43 +2,32 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from app.schemas.asset import AssetResponse
+
 
 class TeamMemberViewResponse(BaseModel):
     tid: int
     team_name: str
     uid: int
-    username: str
-    email: str
+    username: str | None
+    display_name: str | None
+    email: str | None
+    avatar_url: str | None
     is_owner: bool
-    joined_at: datetime
+    joined_at: datetime | None
+    is_sub_admin: bool
+    can_download: bool
+    can_upload: bool
+    can_delete: bool
 
 
-class UserAssetViewResponse(BaseModel):
-    aid: int
-    asset_name: str
-    description: str | None
-    path: str
-    poly_count: int
-    vert_count: int
-    texture_resolution: str | None
-    is_pot: bool
-    created_at: datetime
-    owner_id: int
-    owner_name: str
+class UserAssetViewResponse(AssetResponse):
+    owner_name: str | None
 
 
-class TeamAssetViewResponse(BaseModel):
+class TeamAssetViewResponse(AssetResponse):
     tid: int
     team_name: str
-    aid: int
-    asset_name: str
-    description: str | None
-    path: str
-    poly_count: int
-    vert_count: int
-    texture_resolution: str | None
-    is_pot: bool
     asset_created_at: datetime
     shared_at: datetime
-    owner_id: int
-    owner_name: str
+    owner_name: str | None

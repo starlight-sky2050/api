@@ -17,6 +17,7 @@ __pycache__/
 # === PostgreSQL & Database Backups ===
 # 資料庫 dump 檔與備份
 *.sql
+!psql/migrations/*.sql
 *.sqlite3
 
 # === IDE & OS Files ===
@@ -26,3 +27,6 @@ __pycache__/
 # 作業系統產生的檔案
 .DS_Store
 Thumbs.db
+
+
+rustfs_data/

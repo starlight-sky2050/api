@@ -55,7 +55,8 @@ class MemberRepository:
                         """
                         UPDATE public.member
                         SET email = :email,
-                            picture = :picture,
+                            picture = COALESCE(picture, :picture),
+                            name = COALESCE(name, :name),
                             email_verified = :email_verified,
                             updated_at = CURRENT_TIMESTAMP
                         WHERE google_sub = :google_sub
@@ -65,6 +66,7 @@ class MemberRepository:
                         "google_sub": google_sub,
                         "email": email,
                         "picture": picture,
+                        "name": name,
                         "email_verified": email_verified,
                     },
                 )
@@ -72,22 +74,26 @@ class MemberRepository:
                     text(
                         """
                         UPDATE public.users
-                        SET display_name = :display_name
+                        SET avatar_url = COALESCE(avatar_url, :picture)
                         WHERE id = :user_id
                         """
                     ),
-                    {"display_name": display_name, "user_id": user_id},
+                    {"picture": picture, "user_id": user_id},
                 )
             else:
                 user_id = self.session.execute(
                     text(
                         """
-                        INSERT INTO public.users (display_name, email, created_at)
-                        VALUES (:display_name, :email, CURRENT_TIMESTAMP)
+                        INSERT INTO public.users (display_name, email, avatar_url, created_at)
+                        VALUES (:display_name, :email, :picture, CURRENT_TIMESTAMP)
                         RETURNING id
                         """
                     ),
-                    {"display_name": display_name, "email": email},
+                    {
+                        "display_name": display_name,
+                        "email": email,
+                        "picture": picture,
+                    },
                 ).scalar_one()
                 self.session.execute(
                     text(

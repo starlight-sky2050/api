@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class TeamBase(BaseModel):
@@ -9,13 +9,19 @@ class TeamBase(BaseModel):
 
 
 class TeamCreate(TeamBase):
-    invite_code: str | None = Field(default=None, max_length=50)
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("team_name")
+    @classmethod
+    def validate_team_name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Team name must not be empty")
+        return value
 
 
 class TeamUpdate(BaseModel):
     team_name: str | None = Field(default=None, max_length=100)
     description: str | None = Field(default=None, max_length=500)
-    invite_code: str | None = Field(default=None, max_length=50)
 
 
 class TeamResponse(BaseModel):
@@ -24,5 +30,6 @@ class TeamResponse(BaseModel):
     tid: int
     team_name: str
     description: str | None
-    invite_code: str
+    invite_code: str | None
     created_at: datetime
+    member_count: int | None = None

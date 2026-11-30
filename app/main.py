@@ -1,3 +1,4 @@
+import mimetypes
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -7,14 +8,17 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.core.config import settings
 from app.core.db import create_db_tables
 from app.core.security import validate_auth_secrets
 import app.models.team
 import app.models.user
-import app.models.permission
 import app.models.tag
+
+mimetypes.add_type("application/javascript", ".js", strict=True)
 
 
 @asynccontextmanager
@@ -24,26 +28,38 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
 
 
+class SchemeSessionMiddleware:
+    def __init__(self, app: ASGIApp, secret_key: str) -> None:
+        self.http = SessionMiddleware(
+            app, secret_key=secret_key, session_cookie="oauth_session",
+            max_age=600, same_site="lax", https_only=False,
+        )
+        self.https = SessionMiddleware(
+            app, secret_key=secret_key, session_cookie="oauth_session",
+            max_age=600, same_site="lax", https_only=True,
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        middleware = self.https if scope.get("scheme") == "https" else self.http
+        await middleware(scope, receive, send)
+
+
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(
-    SessionMiddleware,
+    SchemeSessionMiddleware,
     secret_key=settings.SESSION_SECRET_KEY,
-    session_cookie="oauth_session",
-    max_age=600,
-    same_site="lax",
-    https_only=settings.AUTH_COOKIE_SECURE,
 )
+app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
-from app.routers import asset, asset_tag, auth, team, team_asset, team_member, user, user_team_permission, permission, tag, views  # 匯入路由模組
+from app.routers import asset, asset_tag, auth, team, team_asset, team_member, user, tag, views  # 匯入路由模組
 app.include_router(asset.router) # 註冊 assets 路由
 app.include_router(asset_tag.router) # 註冊 asset-tags 路由
 app.include_router(auth.router) # 註冊 authentication 路由
 app.include_router(team.router) # 註冊 teams 路由
 app.include_router(team_member.router) # 註冊 team-members 路由
-app.include_router(user_team_permission.router) # 註冊 team-permissions 路由
 app.include_router(team_asset.router) # 註冊 team-assets 路由
+app.include_router(team_asset.team_router)
 app.include_router(user.router) # 註冊 users 路由
-app.include_router(permission.router) # 註冊 permissions 路由
 app.include_router(tag.router) # 註冊 tags 路由
 app.include_router(views.router) # 註冊 database view 路由
 

@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from authlib.integrations.starlette_client import OAuth
+from authlib.integrations.base_client.errors import MismatchingStateError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
@@ -10,6 +11,7 @@ from app.core.config import settings
 from app.core.db import get_db_session
 from app.core.security import create_access_token, get_current_user
 from app.repositories.member import MemberRepository, UserProfile
+from app.repositories.user import UserRepository
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -28,7 +30,6 @@ def _require_google_configuration() -> None:
         (
             settings.GOOGLE_CLIENT_ID,
             settings.GOOGLE_CLIENT_SECRET,
-            settings.GOOGLE_REDIRECT_URI,
         )
     ):
         raise HTTPException(
@@ -42,7 +43,7 @@ async def google_login(request: Request) -> RedirectResponse:
     _require_google_configuration()
     return await oauth.google.authorize_redirect(
         request,
-        settings.GOOGLE_REDIRECT_URI,
+        str(request.url_for("google_callback")),
     )
 
 
@@ -52,7 +53,10 @@ async def google_callback(
     db: Session = Depends(get_db_session),
 ) -> RedirectResponse:
     _require_google_configuration()
-    token = await oauth.google.authorize_access_token(request)
+    try:
+        token = await oauth.google.authorize_access_token(request)
+    except MismatchingStateError:
+        return RedirectResponse(url="/?error=oauth_state", status_code=status.HTTP_303_SEE_OTHER)
     userinfo: Any = token.get("userinfo")
     if not isinstance(userinfo, Mapping):
         raise HTTPException(
@@ -84,6 +88,9 @@ async def google_callback(
         picture=picture if isinstance(picture, str) else None,
         email_verified=True,
     )
+    user = UserRepository(db).get_by_id(user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
     access_token = create_access_token({"sub": user_id})
     response = RedirectResponse(
         url=settings.AUTH_SUCCESS_REDIRECT_URL,
@@ -94,7 +101,7 @@ async def google_callback(
         value=access_token,
         max_age=settings.ACCESS_TOKEN_EXPIRE_SECONDS,
         httponly=True,
-        secure=settings.AUTH_COOKIE_SECURE,
+        secure=request.url.scheme == "https",
         samesite="lax",
         path="/",
     )
@@ -109,14 +116,14 @@ def read_current_user(
 
 
 @router.post("/logout")
-def logout() -> Response:
+def logout(request: Request) -> Response:
     response = Response(
         content='{"message":"Logged out"}',
         media_type="application/json",
     )
     response.delete_cookie(
         key="access_token",
-        secure=settings.AUTH_COOKIE_SECURE,
+        secure=request.url.scheme == "https",
         httponly=True,
         samesite="lax",
         path="/",

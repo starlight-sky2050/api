@@ -1,1348 +1,413 @@
-# FastAPI + PostgreSQL 後端系統開發：12 週實作課程
-
-> 針對已有全端開發與系統架構背景的學習者設計，跳過基礎語法複習，直接進入後端系統的實務建構。每週包含：學習目標、為什麼這樣安排、實作步驟、本週練習、驗收標準。
-
-## 總覽
-
-
-| 週次 | 主題                               | 產出                                      |
-| ---- | ---------------------------------- | ----------------------------------------- |
-| W1   | FastAPI 專案架構與基礎 API         | 可執行的 Hello API 專案骨架               |
-| W2   | PostgreSQL 安裝與連線              | 資料庫連線成功、建立第一個 table、加入API |
-| W3   | SQLAlchemy ORM + Alembic Migration | Model 定義與版本化的 schema               |
-| W4   | CRUD API 完整實作                  | 一組完整的 RESTful CRUD 端點              |
-| W5   | 關聯式設計（一對多、多對多）       | 多資料表關聯查詢                          |
-| W6   | 身份驗證（JWT / OAuth2）           | 登入、保護路由                            |
-| W7   | 測試（pytest）                     | 自動化測試覆蓋 CRUD + Auth                |
-| W8   | 非同步與連線池                     | Async ORM 操作、效能觀念                  |
-| W9   | 進階查詢：分頁、篩選、搜尋         | Query 參數化的 API                        |
-| W10  | 錯誤處理、Logging、Middleware      | 具生產等級的錯誤回應與紀錄                |
-| W11  | Docker 化                          | docker-compose 一鍵啟動 API + DB          |
-| W12  | 部署與整合專題                     | 完整可展示的後端專案                      |
-
----
+# W01–W12 
 
 ## W1：FastAPI 專案架構與基礎 API
 
-### 學習目標
+### 本週核心觀念
 
-理解 FastAPI (Python) 的專案結構慣例，以及它跟 (Node.js) Express.js / Spring Boot 這類框架的對應關係。
+學習以 FastAPI 建立路由、使用 Pydantic 驗證資料，並透過 OpenAPI／Swagger 觀察輸入與回應。Git 與依賴清單用來追蹤開發變更。
 
-### 為什麼這樣安排
+### 我的專案實際做法
 
-自學 REST API 設計，不花時間講「什麼是 API」，而是直接建立你之後 12 週都會沿用的專案骨架，這樣後面每週只需要疊加功能。
+- [app/main.py](app/main.py) 提供 `GET /health`、`GET /api/health`、`GET /version` 與 `GET /api/version`，並註冊各資源 router。
+- 我以 [app/schemas/asset.py](app/schemas/asset.py) 的資產資料模型及 [app/routers/asset.py](app/routers/asset.py) 取代教材的 `Item`／`POST /items` 範例；不能把它寫成 FORM 現存路由。
+- [requirements.txt](requirements.txt) 列出依賴；`git log` 可見早期 `e72c572` 的 `W1: FastAPI Test`。這是提交紀錄，不是現行服務成功的證明。
 
-### 操作步驟
+### 驗證方式
 
-* install Python Install Manager (Windows Market)
+我已驗證健康檢查回傳 `"status": "ok"`，版本查詢回傳 `"version": "0.1.0"`。
 
-```bash
-mkdir api
-cd api
-py -m venv venv
-venv\Scripts\activate      # Windows Powershell, Set-ExecutionPolicy
-pip install fastapi uvicorn[standard]
-```
+在服務已啟動後開啟 `http://127.0.0.1:7777/docs`，並執行：
 
 ```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\venv\Scripts\Activate.ps1
+curl.exe http://127.0.0.1:7777/api/health
+curl.exe http://127.0.0.1:7777/api/version
+git --no-pager log --oneline -10
 ```
 
-建立專案結構：開始學習與思考自己或團隊習慣的program structures
+### 心得
 
-```
-api/
-├── app/
-│   ├── __init__.py
-│   ├── main.py
-│   ├── api/
-│   │   └── __init__.py
-│   ├── core/
-│   │   └── __init__.py
-│   └── models/
-│       └── __init__.py
-├── requirements.txt
-└── venv/
-```
-
-`app/main.py`：
-
-```python
-from fastapi import FastAPI
-
-app = FastAPI(title="My Backend API")
-
-@app.get("/health")
-def health_check():
-    return {"status": "ok"}
-```
-
-啟動：
-
-```bash
-uvicorn app.main:app --reload
-```
-
-打開 `http://127.0.0.1:8888/docs`，這是 FastAPI 自動產生的 Swagger UI（對應你熟悉的 Swagger/OpenAPI 概念，但這裡完全自動產生，不用手寫 YAML）。
-
-### 本週練習
-
-1. 新增一個 `/version` 端點，回傳 `{"version": "0.1.0"}`
-2. 用 Pydantic 定義一個 `Item` 模型（含 `name: str`、`price: float`），寫一個 `POST /items` 接收並回傳它
-3. 執行 `pip freeze > requirements.txt`，理解這個檔案對應 Node.js 的 `package.json` 扮演什麼角色
-4. AI：為 py + fastapi + psql 建立 .gitignore
-5. Install Git、建立 github repo，並push and commit
-
-```git
-# 1. 建立本機第一個 commit
-git add .
-git commit -m "W1: FastAPI Test"
-
-# 2. 設定 GitHub 遠端 repository
-git remote add origin https://github.com/icsie/api.git
-
-# 3. 設定主分支名稱
-git branch -M main
-
-# 4. 發現 GitHub 已有 Initial commit，因此先取得遠端歷史
-git fetch origin
-
-# 5. 合併本機與 GitHub 的不同歷史
-git merge origin/main --allow-unrelated-histories
-
-# 6. 推送到 GitHub
-git push -u origin main
-```
-
-### 驗收標準
-
-- [X]  `/docs` 能正常開啟並看到自訂端點
-- [X]  `POST /items` 能正確驗證型別（試著傳錯誤型別，觀察 FastAPI 自動回傳的 422 錯誤）
-- [X]  了解建立根目錄的 .gitignore，涵蓋：Python 虛擬環境與快取、pytest、coverage、mypy、ruff 產物、.env 設定檔、FastAPI/Uvicorn log、PostgreSQL 本地資料與備份、VS Code、IDE 與作業系統檔案
-- [X]  學會 `.gitignore`：`!` 取消忽略，例如 !.env.example 會保留範例設定檔。
-- [X]  add .env.example，並commit and push確認出現自github repo。
-
-### Powershell經驗
-
-- AI：let powershell can run .ps1 by default ==> PowerShell can now run local .ps1 scripts by default for your user via `RemoteSigned`. Downloaded scripts must still be signed or unblocked (考慮到資安問題).
-
-### VSCode心得
-
-- 安裝軟體如Git，會寫入環境變數PATH，要完全結束VSCode (close all opened code windows)，reopen vscode才會在powershell環境生效。
-
-### Git心得
-
-- 本機先有 commit 時，GitHub 建立 repository 最好保持完全空白；不要同時勾選建立 README 或 LICENSE，這樣第一次 `git push -u origin main` 最簡單。
-
----
+這週我透過健康檢查與版本端點，確認 FastAPI 能回傳預期的資料，不過只大概知道FastAPI與前端網頁的關係而已。由於我不想留下無用的 `Item` ，我將資料驗證對應到 FORM 的資產功能，讓練習與專案需求連結。接下來我想繼續熟悉 Swagger，並驗證輸入錯誤時的回應。
 
 ## W2：PostgreSQL 安裝與連線
 
-### 學習目標
+### 本週核心觀念
 
-在本機建立 PostgreSQL，並讓 Python 程式成功連線。
+區分 PostgreSQL 服務是否可達、登入角色是否有權限，以及應用程式連線設定是否正確；密碼不應寫進程式或筆記。
 
-### 為什麼這樣安排
+### 我的專案實際做法
 
-先確保「資料庫本身活著、連得上」，再進到 ORM 抽象層。這樣之後如果連線出錯，你能分辨是資料庫問題還是程式碼問題。
+- [app/core/db.py](app/core/db.py) 從環境設定取得 `DATABASE_URL`，以 SQLAlchemy `create_engine` 和同步 `Session` 操作 PostgreSQL；driver 為 `psycopg`，不是直接手寫 connection 的舊版 notes 範例。
+- Git 有 `6d28e4f` PostgreSQL 連線歷史，`67c3f05` 則記錄移除舊 notes／直接 psycopg 寫法；目前不應把 `notes` 或 `/api/note` 當成現存 FORM 功能。
 
-### 操作步驟
+### 驗證方式
 
-**安裝 PostgreSQL（Windows Admin）**
-
-1. 到官方下載頁安裝 PostgreSQL（建議 16 版以上）
-2. 安裝時會要求設定 `postgres` 超級使用者密碼，記下來
-3. 建議一併安裝 pgAdmin（GUI 管理工具，對應你熟悉的 DBeaver / TablePlus 概念）
-
-**安裝 PostgreSQL（Windows Users Permission，電腦教室用此法安裝）**
-
-若目前帳號只有一般 `Users` 權限，建議使用 PostgreSQL ZIP 免安裝版。此方式不建立 Windows Service，也不需要寫入 `Program Files`，可安裝在使用者目錄。
-
-1. 下載與作業系統相容的 PostgreSQL Windows ZIP binary。
-2. 將 ZIP 解壓縮至使用者目錄，例如：
-
-```text
-C:\Users\<你的帳號>\pgsql
-```
-
-3. 建立資料目錄：
-
-```powershell
-mkdir "$env:USERPROFILE\pgsql-data"
-```
-
-4. 初始化資料庫叢集：
-
-```powershell
-cd "$env:USERPROFILE\pgsql"
-
-.\bin\initdb.exe `
-  -D "$env:USERPROFILE\pgsql-data" `
-  -U postgres `
-  -A scram-sha-256 `
-  -W
-```
-
-執行後依提示設定 `postgres` 使用者密碼。
-
-5. 啟動 PostgreSQL。若 `5432` 已被其他服務使用，可使用 `5433`：
-
-```powershell
-.\bin\pg_ctl.exe `
-  -D "$env:USERPROFILE\pgsql-data" `
-  -o "-p 5433" `
-  -l "$env:USERPROFILE\pgsql-data\server.log" `
-  start
-```
-
-6. 連線測試：
-
-```powershell
-.\bin\psql.exe `
-  -h localhost `
-  -p 5433 `
-  -U postgres `
-  -d postgres
-```
-
-7. 在 `psql` 中建立開發用資料庫與使用者：
+在 pgAdmin Query Tool 執行：
 
 ```sql
-CREATE USER dev_user WITH PASSWORD 'dev_password';
-CREATE DATABASE fastapi_dev OWNER dev_user;
-\c fastapi_dev
-GRANT ALL ON SCHEMA public TO dev_user;
+SELECT current_database(), current_schema(), current_user;
+SELECT table_name FROM information_schema.tables
+WHERE table_schema = 'public' ORDER BY table_name;
 ```
 
-檢查是否成功寫入DB：
-
-```sql
-SELECT version(); SELECT current_database(), current_user;
-```
-
-結束PSQL DB：
-
-```sql
-exit
-```
-
-8. 修改 `.env`：
-
-```env
-DATABASE_URL=postgresql://dev_user:dev_password@localhost:5433/fastapi_dev
-```
-
-停止 PostgreSQL：
-
-```powershell
-.\bin\pg_ctl.exe `
-  -D "$env:USERPROFILE\pgsql-data" `
-  stop
-```
-
-> ZIP 版本不會自動建立 Windows Service，因此每次使用前需要執行 `pg_ctl start`。若要讓 PostgreSQL 開機自動啟動，通常需要系統管理員協助建立服務。
-
-#### 建立開發用資料庫與使用者
-
-```sql:
--- 用 psql 或 pgAdmin 執行
-CREATE DATABASE fastapi_dev;
-CREATE USER dev_user WITH PASSWORD 'dev_password';
-GRANT ALL PRIVILEGES ON DATABASE fastapi_dev TO dev_user;
-
-\connect fastapi_dev
-GRANT USAGE, CREATE ON SCHEMA public TO dev_user; -- public schema建表權限
-```
-
-```pwsh:
-& 'C:\Program Files\PostgreSQL\18\bin\psql.exe' `
-  -U postgres `
-  -d postgres `
-  -f .\psql\createdb.sql
-```
-
-**Python 端安裝驅動**
-
-```bash
-pip install "psycopg[binary]" python-dotenv
-```
-
-`.env`（不要進版控，需加入 `.gitignore`）：
-
-```
-DATABASE_URL=postgresql://dev_user:dev_password@localhost:5432/fastapi_dev
-```
-
-測試連線 `app/core/db_test.py`：
-
-```python
-import os
-from dotenv import load_dotenv
-import psycopg
-
-load_dotenv()
-
-def test_connection():
-    conn = psycopg.connect(os.getenv("DATABASE_URL"))
-    print("連線成功:", conn.info.dbname)
-    conn.close()
-
-if __name__ == "__main__":
-    test_connection()
-```
-
-```pwsh
-python .\app\core\db_test.py
-```
-
-連線成功: fastapi_dev
-
-### 本週練習
-
-1. 用 `psql` 指令手動建立一個 `notes` table（欄位：`id`, `title`, `content`, `created_at`）；用 `INSERT` 手動塞3筆資料，再用 `SELECT` 查回來
-2. New REST api: /note/{id}
-
-### 驗收標準
-
-- [X]  Python 程式能成功連上 PostgreSQL
-- [X]  能說明為什麼密碼要放在 `.env` 而不是寫死在程式碼裡（對應你熟悉的環境變數管理概念）
-- [X]  Test API and data format (了解Swagger用法，具備測試API能力)
+用專案的虛擬環境透過 SQLAlchemy 連進去實測，連線正常。
 
 ### 心得
 
-- VScode Extension: SQLTools PostgreSQL/Cockroach Driver，方便VSCode可以執行SQL
-- psql: 另外建立db帳號 (postgres權限勿濫用)，須要給予public schema建表權限
-- AI coding會建立更清楚的program structures。E.g. routers (REST api path) -> repositories (get data SQL) -> schemas (response model)
-
----
+這週我開始了解 FastAPI 如何透過 SQLAlchemy 和 psycopg 連接 PostgreSQL，也知道連線成功不代表資料表和權限都符合程式的需求。透過查詢資料庫資訊，我能確認自己連到哪個資料庫，以及目前有哪些資料表。接下來我還需要更熟悉 SQLAlchemy 的 Session 和資料庫權限設定。
 
 ## W03：Run FastAPI as Web App and API
 
-### 學習目標
+### 本週核心觀念
 
-用FastAPI做為http server，同時服務web app and api。
+讓同一個 FastAPI 服務提供 API 與網頁，並區分瀏覽器快取、靜態檔案路徑及 API 回應。教材總覽的 ORM 與版本化 schema 也在此對照。
 
-root
+### 我的專案實際做法
 
-> Add run.bat to run fastapi with local_IP:7777
+- [run.bat](run.bat) 啟動 `app.main:app`，監聽 `0.0.0.0:7777` 並啟用 reload。[app/main.py](app/main.py) 僅在相鄰的 `webui-lab` 目錄存在時掛載靜態網站；目前工作區有該目錄，不代表其他部署環境也有。
+- ORM model 位於 [app/models](app/models/)，版本化腳本位於 [alembic/versions](alembic/versions/)。
+- [app/core/db.py](app/core/db.py) 使用 `metadata.create_all` 建立缺少的 ORM 表；這不會替既有表完成欄位遷移，也不會建立 Alembic 的升級紀錄或替代 View migration。
 
-app\main.py
+### 驗證方式
 
-> Make fastapi to be a http server with a folder as the root.
+```powershell
+.\.venv\Scripts\alembic.exe heads
+.\.venv\Scripts\alembic.exe history
+# 只有在確認連線到預期資料庫後，才查詢實際版本：
+.\.venv\Scripts\alembic.exe current
+```
 
-- Set public_directory to your webui
-- 仔細測試觀察是否有問題？
+* **本機服務與 API 文件**：啟動本機服務後，主控板首頁可正常渲染（側邊欄導覽、統計摘要、近期資產與團隊區塊皆正常載入），`/docs`（FastAPI Swagger UI）亦能正常顯示各功能群組與端點清單。
+* **API 請求回應檢查**：依首頁載入時的後端請求日誌，主要初始化讀取端點皆正常回傳 `200 OK`，未出現明顯例外或找不到路由的情況。
+* **資料庫版控狀態確認**：於本機開發環境補查 Alembic 狀態，`heads` 與 `current` 皆一致指向目前最新版本（`20261215_team_views (head)`），`history` 亦維持單線演進、無分岔；因本項屬後續迭代過程中補做的確認，版本紀錄已涵蓋儲存架構、權限、標籤、縮圖／頭像及 SQL View 等多輪調整。
 
-> Make all api paths correspond to /api/
+### 遇到的問題與排查紀錄
 
-- 仔細測試觀察是否有問題？
-
-> #sym:StaticFiles: restrict public access to .html and .css only.
-
-- 注意Browser HTTP cache問題
-
-> 另開無痕測試就好了，why? 以後如何注意此問題
-
-- F12 > Network > Disable Cache
-
-### 驗收標準
-
-- [X]  local IP可存取
-- [X]  上課與TA設定 https://demo.wke.csie.ncnu.edu.tw/studentno 可存取
-- [X]  盡量測試，列出問題討論solutions
+* **早期驗證與專案現況的時間差**：本週次原需確認的項目是於後續補查，此時專案已完成多輪功能與資料結構調整，因此僅以現行版本確認服務、API 與版控狀態一致，不再回退至早期狀態比對。
+* **版本紀錄與實際 Schema 差異**：`alembic_version` 與 `head` 一致僅代表 migration 紀錄已同步，並不直接證明所有資料表欄位型別與 ORM Model 完全相符；已知的結構差異已集中記錄於 W05。
+* **起始腳本限制（非從零建表）**：Alembic 最早的 root 腳本（`20261120_drive`）為修改既有資料表，而非從空庫建表的完整腳本；未來若需重建資料庫，仍須先釐清既有 schema 與初始 SQL 再規劃遷移。
+* **驗證範圍**：本次僅於本機開發環境確認，未額外涵蓋遠端部署或瀏覽器快取停用測試。
 
 ### 心得
 
----
+這週我更了解 FastAPI 除了提供 API，也能讓使用者透過瀏覽器開啟網頁。檢查首頁和 API 文件後，我對前端畫面與後端請求之間的關係有了比較具體的認識。另外，確認 Alembic 版本時，我也發現版本一致不代表資料庫結構一定完全正確，之後還需要繼續注意 migration 和實際資料表的差異。
 
 ## W04：CRUD API 完整實作
 
-### RESTful API
+### 本週核心觀念
 
-RESTful API 是一種以「資源（resource）」為中心設計 HTTP API 的方式。每一種資源都有固定的 URL，例如 `/notes` 代表筆記集合，`/notes/{id}` 代表某一筆筆記；用不同的 HTTP method 表達對資源的操作，而不是為每個動作建立不同的動詞型 URL。
+將 HTTP 路由、資料驗證、持久化與授權分工；建立、讀取、修改、刪除不能只看成功路徑，也要確認無權限與資源不存在時的回應。
 
-CRUD 分別代表 **Create（新增）**、**Read（查詢）**、**Update（更新）**、**Delete（刪除）**。以下以 `notes` 資源為例：
+### 我的專案實際做法
 
+- [app/routers/asset.py](app/routers/asset.py) 實作 `POST /api/assets`、`GET /api/assets`、`GET /api/assets/{aid}`、`PATCH /api/assets/{aid}`、`DELETE /api/assets/{aid}`；上傳也涉及 [storage.py](app/services/storage.py) 的 RustFS 物件儲存。(以前是透過 google drive api 儲存到使用者自己的雲端，但因為有資案漏洞，已改成使用 RustFS 儲存)
+- [app/repositories/asset.py](app/repositories/asset.py) 處理資料查詢，`AssetResponse` 等 schema 限制回應欄位；修改及徹底刪除資產會檢查擁有者。
+- 前端 [`assetsView.js`](../webui-lab/js/views/assetsView.js) 呼叫資產 API；團隊分享是另外的 `POST /api/team-assets/{tid}/{aid}`，不是把資產擁有權轉移給團隊。
 
-| CRUD         | HTTP method | 範例路徑      | 使用時機                             | 請求／回應範例                                                                                |
-| ------------ | ----------- | ------------- | ------------------------------------ | --------------------------------------------------------------------------------------------- |
-| Create       | `POST`      | `/notes`      | 建立一筆新資源，由伺服器產生`id`     | 請求：`{"title": "學習 REST", "content": "理解 CRUD"}`<br>回應：`201 Created` 與建立後的 note |
-| Read（列表） | `GET`       | `/notes`      | 取得資源集合，可搭配分頁、篩選或搜尋 | 回應：`200 OK` 與 notes 陣列                                                                  |
-| Read（單筆） | `GET`       | `/notes/{id}` | 取得指定`id` 的資源                  | 回應：`200 OK` 與單筆 note；不存在時回傳 `404 Not Found`                                      |
-| Update       | `PUT`       | `/notes/{id}` | 以完整資料取代指定資源               | 請求：`{"title": "更新標題", "content": "更新內容"}`<br>回應：`200 OK` 與更新後的 note        |
-| Delete       | `DELETE`    | `/notes/{id}` | 刪除指定資源                         | 回應：`204 No Content`；不存在時回傳 `404 Not Found`                                          |
+### 驗證方式與實測紀錄
 
-設計 API 時，路徑通常使用名詞而不是動詞，例如使用 `POST /notes`，而不是 `/createNote`。同一個 HTTP method 與 URL 應具有一致且可預期的語意，讓前端、其他服務與 API 文件都容易理解與使用。
-
-### 學習目標
-
-串接API與資料庫，完成一組完整 RESTful CRUD。
-
-### 為什麼這樣安排
-
-這是第一個「垂直切片」（vertical slice）——從 HTTP 請求到資料庫的完整路徑打通，之後每一週都是在這個路徑上疊加功能，而不是零散學習。
-
-### AI coding
-
-> 針對/api/note 加入REST CRUD功能 (需對應慣用HTTP Method)
-
-- 仔細觀察修改的程式碼，另開瀏覽器詢問AI以求理解
-- 撰寫學習心得
-
-### 人工操作步驟
-
-#### 分層設計理念：routers → schemas → repositories → core
-
-將 API 拆成不同層次，是為了讓每個檔案只負責一種工作，降低修改時彼此影響的範圍。一次請求大致會依照以下流程處理：
-
-1. **Routers（路由層）**：決定 API 的 URL、HTTP method 與回應狀態，接收請求後呼叫下一層，不直接撰寫大量 SQL 或資料庫連線細節。
-2. **Schemas（資料格式層）**：使用 Pydantic 定義請求與回應格式，負責型別驗證、欄位限制，以及避免把資料庫內部欄位直接暴露給前端。
-3. **Repositories（資料存取層）**：集中處理 SQL 與資料庫 CRUD，讓 Router 不需要知道資料表查詢的細節。
-4. **Core（共用基礎設施層）**：提供資料庫連線、設定、驗證或其他全域共用功能；例如 `core/db.py` 管理 PostgreSQL 連線。
-
-因此，實際的責任關係可以理解為：
-
-```text
-HTTP request
-    → routers/notes.py       路由與流程控制
-    → schemas/notes.py        請求資料驗證
-    → repositories/notes.py  SQL 與資料存取
-    → core/db.py              PostgreSQL 連線
-    → HTTP response
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
-相關檔案的使用方式如下：
+* **單元測試驗證**：於專案目錄執行上述指令，23 項測試全數通過。
+* **實機 CRUD 與權限驗證**：考量單元測試採隔離環境，已另於本機確認 PostgreSQL 與 RustFS 就緒後，登入測試帳號透過 `/docs` 與前端介面完成測試資料的 CRUD 操作，並確認非擁有者請求皆正確遭到拒絕。
+* **失敗回滾與清理驗證**：已完成上傳或資料庫寫入失敗時的交易回滾及已上傳物件清理測試，結果符合預期。
 
+### 遇到的問題與排查紀錄
 
-| 元件                   | 目前專案檔案                | 主要用途                                        |
-| ---------------------- | --------------------------- | ----------------------------------------------- |
-| Router                 | `app/routers/notes.py`      | 定義`/api/notes` 等端點，處理 HTTP 請求與回應   |
-| Schema                 | `app/schemas/notes.py`      | 定義`NoteCreate`、`NoteResponse` 等輸入輸出模型 |
-| Repository             | `app/repositories/notes.py` | 封裝 notes 的 SQL 查詢、新增、更新與刪除        |
-| Core                   | `app/core/db.py`            | 建立與管理 PostgreSQL 資料庫連線                |
-| Core                   | `app/core/static_files.py`  | 集中處理前端靜態檔案的提供方式                  |
-| Application entrypoint | `app/main.py`               | 建立 FastAPI app、註冊 Router 與設定整體服務    |
-
-這種分層方式的重點不是檔案越多越好，而是讓變更容易定位：API 路徑改動主要看 Router，資料格式改動看 Schema，SQL 改動看 Repository，資料庫連線設定則集中在 Core。
-
-#### ORM 技術概念
-
-ORM（Object-Relational Mapping，物件關聯式對映）是把 Python 物件與關聯式資料庫的資料表對應起來的技術。開發者可以操作 `Note` 這類 Python model，ORM 再將操作轉換成 PostgreSQL 能理解的 SQL。
-
-簡單對照如下：
-
-
-| ORM 概念         | Python / SQLAlchemy 範例     | 資料庫概念             |
-| ---------------- | ---------------------------- | ---------------------- |
-| Model class      | `class Note`                 | `notes` 資料表         |
-| Object attribute | `note.title`                 | `title` 欄位           |
-| Object instance  | `note = Note(...)`           | 一筆資料（row）        |
-| Query            | `db.query(Note).filter(...)` | `SELECT ... WHERE ...` |
-| `db.add()`       | 將物件加入 Session           | 準備新增一筆資料       |
-| `db.commit()`    | 提交 Session 的變更          | 真正寫入資料庫         |
-
-例如，以下 ORM 查詢：
-
-```python
-note = db.query(Note).filter(Note.id == note_id).first()
-```
-
-概念上相當於：
-
-```sql
-SELECT * FROM notes WHERE id = :note_id LIMIT 1;
-```
-
-其中 `db` 通常是 SQLAlchemy 的 `Session`。Session 可以理解成一次資料庫操作的工作範圍，負責追蹤物件變更、送出查詢，以及透過 `commit()` 確認交易。若發生錯誤，也可以使用 `rollback()` 撤銷尚未提交的變更。
-
-使用 ORM 的好處是可以用 Python model 與型別來表達資料操作，減少手寫 SQL 的數量，並集中處理交易與資料庫連線；但仍然需要理解 SQL，因為 ORM 最後仍會產生 SQL，複雜查詢也可能需要直接使用 SQLAlchemy 的查詢語法。
-
-本節為了讓 CRUD 流程集中，先在 Router 中直接示範 ORM 操作。實際專案可將 `db.query()`、`db.add()` 等資料庫操作移到 `app/repositories/notes.py`，讓 Router 只負責接收請求、呼叫 Repository 與回傳結果。
-
-`app/schemas/note.py`（Pydantic schema，區分「API 輸入輸出」與「資料庫 model」是重要慣例）：
-
-```python
-# Schema 只描述 API 收到與回傳的資料格式，不負責執行 SQL。
-# import 是匯入其他套件或模組，讓目前檔案可以使用其中的類別與函式。
-from pydantic import BaseModel
-from datetime import datetime
-from typing import Optional
-
-# POST /notes 使用的請求格式；content 可省略。
-# class 用來定義一個可重複使用的資料結構或物件類別。
-class NoteCreate(BaseModel):
-    # 冒號後的 str 是型別註記，表示 title 預期是一段文字。
-    title: str
-    # Optional[str] 表示可以是文字或 None；= None 表示預設值是 None。
-    content: Optional[str] = None
-
-# API 回應格式；不直接暴露資料庫 model 給前端。
-class NoteResponse(BaseModel):
-    # Pydantic 會依照這些型別註記檢查與轉換資料。
-    id: int
-    title: str
-    content: Optional[str]
-    created_at: datetime
-
-    # 允許 Pydantic 從 ORM model 的屬性建立回應資料。
-    # 內嵌 class Config 是設定這個 Pydantic model 行為的舊版寫法。
-    class Config:
-        # ORM 物件像 note.title；一般字典則像 {"title": "學習 REST"}。
-        # True 允許 Pydantic 讀取 ORM 物件的屬性，轉成 NoteResponse。
-        # 若沒有這項設定，通常只能從字典鍵值建立，例如 NoteResponse(**data)。
-        from_attributes = True
-```
-
-`app/api/notes.py`：
-
-```python
-# Router 負責 HTTP 路由與流程控制；資料庫細節可再委派給 repository。
-# APIRouter 是 FastAPI 用來集中管理一組相關 API 路由的類別。
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
-from app.core.database import get_db
-from app.models.note import Note
-from app.schemas.note import NoteCreate, NoteResponse
-
-# 同一組 notes 資源共用路徑前綴與 OpenAPI 分類。
-# 關鍵字參數使用 name=value，讓設定的意義比位置順序更清楚。
-router = APIRouter(prefix="/notes", tags=["notes"])
-
-# Create：先由 NoteCreate 驗證請求，再建立資料庫 model。
-# @ 是 decorator 語法：把函式註冊成指定 HTTP method 與路徑的 API endpoint。
-# response_model 會驗證並限制回傳給前端的欄位格式。
-@router.post("/", response_model=NoteResponse)
-# note: NoteCreate 是請求 body，db 由 FastAPI 依賴注入，不需手動建立連線。
-def create_note(note: NoteCreate, db: Session = Depends(get_db)):
-    # ** 會把字典的 key/value 展開成函式或類別建構子的關鍵字參數。
-    db_note = Note(**note.model_dump())
-    # model_dump() 將 Pydantic model 轉成一般 Python 字典。
-    db.add(db_note)
-    # add、commit、refresh 是 ORM 常見的新增、提交、重新讀取資料流程。
-    db.commit()
-    db.refresh(db_note)
-    return db_note
-
-# Read：回傳所有 notes，response_model 會統一輸出格式。
-# list[NoteResponse] 表示回應是一個由 NoteResponse 組成的列表。
-@router.get("/", response_model=list[NoteResponse])
-# Depends(get_db) 表示呼叫 endpoint 時，由 FastAPI 執行 get_db 並傳入結果。
-def list_notes(db: Session = Depends(get_db)):
-    # .all() 將查詢結果全部取回；資料量大時應搭配分頁。
-    return db.query(Note).all()
-
-# Read：依照 note_id 查詢單筆資源。
-@router.get("/{note_id}", response_model=NoteResponse)
-def get_note(note_id: int, db: Session = Depends(get_db)):
-    # .filter() 加入查詢條件，== 是建立 SQL 條件，不是立即比較 Python 值。
-    note = db.query(Note).filter(Note.id == note_id).first()
-    # if not 可檢查查詢結果是否為 None 或其他「沒有資料」的狀態。
-    if not note:
-        # HTTPException 會讓 FastAPI 回傳指定的 HTTP 錯誤狀態與訊息。
-        raise HTTPException(status_code=404, detail="Note not found")
-    return note
-
-# Update：以 NoteCreate 的完整資料更新指定資源。
-@router.put("/{note_id}", response_model=NoteResponse)
-def update_note(note_id: int, note_data: NoteCreate, db: Session = Depends(get_db)):
-    note = db.query(Note).filter(Note.id == note_id).first()
-    if not note:
-        raise HTTPException(status_code=404, detail="Note not found")
-    # for 逐一處理字典內容；key 是欄位名稱，value 是要寫入的新值。
-    for key, value in note_data.model_dump().items():
-        # setattr(obj, name, value) 依欄位名稱動態設定物件屬性。
-        setattr(note, key, value)
-    db.commit()
-    db.refresh(note)
-    return note
-
-# Delete：找不到資源時回傳 404，避免讓呼叫端誤以為刪除成功。
-@router.delete("/{note_id}")
-def delete_note(note_id: int, db: Session = Depends(get_db)):
-    note = db.query(Note).filter(Note.id == note_id).first()
-    if not note:
-        raise HTTPException(status_code=404, detail="Note not found")
-    # delete 標記 ORM 物件待刪除，commit 後才會真正寫入資料庫。
-    db.delete(note)
-    db.commit()
-    # return 的字典會被 FastAPI 自動序列化成 JSON 回應。
-    return {"detail": "deleted"}
-```
-
-在 `app/main.py` 註冊路由：
-
-```python
-from app.api import notes
-app.include_router(notes.router)
-```
-
-### 本週練習
-
-1. 為 `User` 或個人專案會用到的資料表，也做一組完整 CRUD
-2. 思考並實作：`DELETE` 時如果 note 不存在，回傳的狀態碼與錯誤訊息是否符合 REST 慣例
-3. 用 `/docs` 的 Swagger UI 手動測試所有端點
-
-### 驗收標準
-
-- [X]  五個 CRUD 端點全部正常運作
-- [X]  錯誤情境（找不到資源）回傳正確的 HTTP 狀態碼
-
-### 學習心得
-
-這個禮拜算是了解了資料夾中每個文件具體放了些甚麼東西，以及哪些東西該放在哪裡，然後ai coding了CRUD五個端點，並在API中嘗試使用並測試，中間遇到了一些問題，因為程式碼是ai coding所以我並沒有看懂太多，然後就搞混了`POST /api/note` 以及`POST /api/items` ，不知道資料到底會不會被匯入資料庫。然後練習的1. 為 `User` 或個人專案會用到的資料表，也做一組完整 CRUD我還沒弄，下次我會練習作其中一個部份的CRUD。
-
-做出了3D Asset的CRUD
-
-## W05：關聯式設計：view {#DbView}
-
-### 學習目標
-
-雖然用 SQLAlchemy 的 relationship 可以處理跨表關聯，但大量API需求可以在後端DB處理即可。例如：用 `create view` 對應大量SQL JOIN查詢，降低過多SQL寫在Python codes的需求。
-
-SQLAlchemy relationship 跨表關聯範例 (**不須實作練習，僅供複雜度參考**)
-
-`app/models/note.py`（加上外鍵與關聯）：
-
-```python
-from sqlalchemy import ForeignKey
-from sqlalchemy.orm import relationship
-
-class Note(Base):
-    __Tablename__ = "notes"
-    id = Column(Integer, primary_key=True)
-    title = Column(String(200), nullable=False)
-    owner_id = Column(Integer, ForeignKey("Members.id"))
-    owner = relationship("Member", back_populates="notes")
-```
-
-`app/models/Member.py`：
-
-```python
-class Member(Base):
-    __Tablename__ = "Members"
-    id = Column(Integer, primary_key=True)
-    email = Column(String, unique=True)
-    notes = relationship("Note", back_populates="owner")
-```
-
-多對多需要中介表（association Table）：
-
-```python
-from sqlalchemy import Table
-
-note_Tags = Table(
-    "note_Tags", Base.meTadaTa,
-    Column("note_id", ForeignKey("notes.id"), primary_key=True),
-    Column("Tag_id", ForeignKey("Tags.id"), primary_key=True),
-)
-
-class Tag(Base):
-    __Tablename__ = "Tags"
-    id = Column(Integer, primary_key=True)
-    name = Column(String, unique=True)
-    notes = relationship("Note", secondary=note_Tags, back_populates="Tags")
-```
-
-執行 `alembic revision --autogenerate` 產生對應 migration。
-
-### N+1 問題示範
-
-```python
-# 有問題的寫法：每個 note 都額外查一次 owner（N+1）
-notes = db.query(Note).all()
-for note in notes:
-    print(note.owner.email)  # 每次都觸發一次 SQL
-
-# 正確寫法：用 joinedload 一次拿完
-from sqlalchemy.orm import joinedload
-notes = db.query(Note).options(joinedload(Note.owner)).all()
-```
-
-#view 一次解決，不需考慮此問題
-
-## Database View
-
-- 先了解Moodle教材TravelTest.sql的tables: Class, Inheritance, CO, Object
-- AI coding改MSSQL為PSQL寫法
-- 建立function用於跨資料表於單一Transaction (Tx) 內完成資料新增
-- 善用 `view` 方便對應API需求
-
-### mssql to psql改寫
-
-> TravelTest.sql改寫psql於academic.sql。都要判斷DB或table是否存在才建立。
-> 命名：since -> create_at; lastmodifydt -> update_at
-
-```sql
-\if :{?DBName}
-\else
-\set DBName fastapi_dev
-\endif
-
-SELECT format('CREATE DATABASE %I', :'DBName')
-WHERE NOT EXISTS (
-    SELECT 1
-    FROM pg_database
-    WHERE datname = :'DBName'
-)
-\gexec
-
-\connect :DBName
-
-CREATE TABLE IF NOT EXISTS class (
-    cid integer NOT NULL,
-    type smallint,
-    name varchar(100),
-    des varchar(1000),
-    idpath varchar(100),
-    namepath varchar(200),
-    create_at timestamp without time zone,
-    update_at timestamp without time zone,
-    nobject integer,
-    crank smallint,
-    orank smallint,
-    code varchar(255),
-    keywords varchar(255),
-    nlevel smallint,
-    imgid smallint,
-    nclicktrue integer NOT NULL DEFAULT 0,
-    nclick integer NOT NULL DEFAULT 0,
-    property smallint NOT NULL DEFAULT 0,
-    CONSTRAINT pk_class PRIMARY KEY (cid),
-    CONSTRAINT uq_idpath UNIQUE (idpath),
-    CONSTRAINT uq_namepath UNIQUE (namepath)
-);
-
-INSERT INTO class (cid, name, idpath, namepath)
-VALUES (0, '首頁', '0', '首頁')
-ON CONFLICT DO NOTHING;
-
-ALTER TABLE class
-ALTER COLUMN cid    -- Set the cid to be an identity column
-ADD GENERATED BY DEFAULT AS IDENTITY;
-
-CREATE TABLE IF NOT EXISTS inheritance (
-    pcid integer NOT NULL,
-    ccid integer NOT NULL,
-    rank smallint,
-    mg smallint,
-    CONSTRAINT pk_inheritance PRIMARY KEY (pcid, ccid),
-    CONSTRAINT fk_inheritance_pcid FOREIGN KEY (pcid) REFERENCES class (cid),
-    CONSTRAINT fk_inheritance_ccid FOREIGN KEY (ccid) REFERENCES class (cid)
-);
-
-CREATE TABLE IF NOT EXISTS object (
-    oid integer NOT NULL,
-    title varchar(200),
-    class varchar(50),
-    des varchar(1000),
-    address varchar(400),
-    telephone varchar(50),
-    sourceurl varchar(400),
-    nclick integer NOT NULL DEFAULT 0,
-    CONSTRAINT pk_object PRIMARY KEY (oid)
-);
-ALTER TABLE object
-ALTER COLUMN oid    -- Set the oid to be an identity column
-ADD GENERATED BY DEFAULT AS IDENTITY;
-
-CREATE TABLE IF NOT EXISTS co (
-    cid integer NOT NULL,
-    oid integer NOT NULL,
-    rank smallint,
-    mg smallint,
-    CONSTRAINT pk_co PRIMARY KEY (cid, oid),
-    CONSTRAINT fk_co_cid FOREIGN KEY (cid) REFERENCES class (cid),
-    CONSTRAINT fk_co_oid FOREIGN KEY (oid) REFERENCES object (oid)
-);
-
-```
-
-### academic.sql: add function
-
-在目錄下新增子目錄：
-
-> fun insertClass(pcid, pname, cname):
->
-> 1. match class where pcid, cname then add class(cname) and get cid as ccid
-> 2. insert Inheritance(pcid, ccid)
-> 3. update namepath and idpath to the class(ccid)
-
-```sql
-CREATE OR REPLACE FUNCTION insertClass(pcid integer, pname varchar, cname varchar)
-RETURNS integer
-LANGUAGE plpgsql
-AS $$
-DECLARE
-    v_ccid integer;
-    parent_idpath varchar(100);
-BEGIN
-    if exists (select 1 from class where cid = $1) = false then
-        RAISE EXCEPTION 'Parent class with cid % does not exist', pcid;
-    end if;
-    if exists (select 1 from class where cid = $1 and name = $2) = false then
-        RAISE EXCEPTION 'Class with cid %, name % does not exist', $1, $2;
-    end if;
-
-    SELECT c.cid
-    INTO v_ccid
-    FROM inheritance AS i, class AS c
-    WHERE i.pcid = $1   -- parent cid 
-      AND c.cid = i.ccid
-      AND c.name = $3   -- child class name => if exists, return the existing cid
-    ORDER BY c.cid
-    LIMIT 1;
-    -- new child class, insert it with the given name and return the new cid
-    IF v_ccid IS NULL THEN  
-        INSERT INTO class (name)
-        VALUES ($3)
-        RETURNING cid INTO v_ccid;
-    END IF;
-    -- Insert into inheritance table to establish the parent-child relationship
-    INSERT INTO inheritance (pcid, ccid)
-    VALUES ($1, v_ccid)
-    ON CONFLICT ON CONSTRAINT pk_inheritance DO NOTHING;
-
-    SELECT idpath   -- Get the idpath of the parent class
-    INTO parent_idpath
-    FROM class
-    WHERE cid = $1;
-
-    UPDATE class
-    SET namepath = concat_ws('/', NULLIF($2, ''), $3),
-        idpath = concat_ws('/', NULLIF(parent_idpath, ''), v_ccid::varchar)
-    WHERE cid = v_ccid;
-
-    RETURN v_ccid;
-END;
-$$;
-```
-
-### Test and Add data
-
-```sql
-SELECT insertClass(0, '首頁', 'shlin');
-SELECT * from class;    -- cid = 4
-SELECT insertClass(4, 'shlin', '主控台');
-SELECT insertClass(4, 'shlin', '授課');
-SELECT insertClass(4, 'shlin', '導師');
-SELECT insertClass(4, 'shlin', '校務');
-SELECT insertClass(4, 'shlin', '個人設定');
-SELECT * from class;    -- cid = 5 ~ 9
-SELECT insertClass(5, '主控台', '個人總覽');
-SELECT insertClass(5, '主控台', '待辦事項');
-SELECT insertClass(5, '主控台', '教務行事曆');
-SELECT insertClass(5, '主控台', '通知中心');
-SELECT insertClass(6, '授課', '開課前');
-SELECT insertClass(6, '授課', '上課中');
-SELECT insertClass(6, '授課', '開課記錄');
-SELECT insertClass(7, '導師', '導師公告');
-SELECT insertClass(7, '導師', '導師規章');
-SELECT insertClass(8, '校務', '教務公告');
-SELECT insertClass(8, '校務', '教務規章');
-SELECT insertClass(8, '校務', '開課查詢');
-SELECT insertClass(8, '校務', '服務資訊');
-SELECT insertClass(9, '個人設定', '基本資料');
-SELECT insertClass(9, '個人設定', '通知設定');
-SELECT insertClass(9, '個人設定', '申請紀錄');
-SELECT insertClass(9, '個人設定', '問題回報');
-SELECT insertClass(9, '個人設定', '登入紀錄');
-SELECT * from class;    -- cid = 5 ~ 9
-```
-
-### RESE API for sidebar
-
-> I've created view [vd_subclass] with pgsql. Add /api/subclass/pcid/{id} to GET data from the view where pcid = {id}
-
-```sql
-CREATE OR REPLACE VIEW vd_subclass AS
-SELECT p.cid as pcid, p.name as parent_name, c.cid as cid, c.name as child_name
-FROM class p, inheritance i, class c
-WHERE p.cid = i.pcid AND c.cid = i.ccid;
-SELECT * FROM vd_subclass where pcid = 4;
-SELECT * FROM vd_subclass where pcid = 9;
-
-GRANT SELECT ON vd_subclass TO dev_user; -- API最小授權原則
-```
-
-要記得授權，讓帳號可以讀view。
-
-- **API最小授權原則**
-
-### 本週練習 (對應自己Project需求開始實作)
-
-1. 完成Sidebar對應TravelTest DB的vd_subclass API需求
-2. vd_objectlist：click 鄉鎮市區，取得景點列表
-3. vd_object：取得景點詳細資訊
-
-### 驗收標準
-
-- [X]  REST API測試
-- [X]  API最小授權原則
+* **雙系統一致性考量（資料庫與物件儲存）**：資產上傳同時牽涉 PostgreSQL 與 RustFS 兩個系統，無法單靠資料庫 Transaction 確保原子性，因此需在應用層搭配失敗回滾與已上傳物件清理機制；後續若修改上傳或儲存流程，仍需同步檢視異常路徑的處理。
+* **隔離測試與實機環境的差異**：`unittest` 的隔離測試主要用來驗證程式邏輯，無法單獨代表實際資料庫與物件儲存連線皆已就緒，因此本次以「單元測試＋實機端點操作」交叉確認完成驗證。
 
 ### 心得
 
-分兩次分別把ER model畫的東西都做出來了，然後我同時使用了psycopg以及SQLAlchemy，不過psycopg的CRUD只做了一組練習，這個專案是使用SQLAlchemy的方式來做，然後除了把程式碼做出來，這次看懂了在models、repositories等等資料夾，分別要寫甚麼樣的東西在裡面，以及資料從API進來時的流向，是怎麼透過程式碼對資料庫進行操作。不過這次並沒有詳讀views.py的程式碼，並且在AI coding的過程中遇到了一個狀況，我只請AI幫我修改，並沒有了解錯誤原因。總的來說，下次的目標是讀懂view，並把網頁雛型弄出來。
+這週我透過資產功能練習 CRUD，對路由、資料驗證和資料庫查詢各自負責的工作有了更清楚的認識。我也發現上傳資產不只是新增一筆資料，還要考慮檔案儲存、使用者權限和失敗時的清理。透過測試成功與失敗的情況，我更了解功能能運作和資料能被正確保護同樣重要。
 
-asset的delete需要與W06所學內容配合，先暫緩。
+## W05：關聯式設計：view {#DbView}
 
-發現資產沒有 owner_id 的資訊，這邊想要直接使用 JWT Token 自動提取當前登入者 ID，所以先新增，後面再補自動提取的部分。
+### 本週核心觀念
+
+以主鍵、外鍵及中介表表達一對多、多對多；View 可以封裝可重用的 JOIN，但不自動代替授權，也不保證效能優於直接查詢。應留意 N+1 查詢。
+
+### 我的專案實際做法
+
+- `assets.owner_id` 指向 `users.id`；`user_team` 連接使用者與團隊，`team_assets` 連接團隊與資產，`asset_tags`、`user_tags` 連接標籤。實際欄位見 [app/models](app/models/)。
+- 定義 `public.v_team_asset_details`（團隊、分享關係、資產、擁有者）及 `public.v_team_summary`（團隊與成員數）；[team_views.py](app/repositories/team_views.py) 讀取前者並批次取得標籤。
+- 教材的旅遊景點查詢與教務範例不是 FORM 路由；我以團隊資產的需求作對照，不把它們當成已完成的功能。
+
+### 資料表結構總覽
+
+FORM 資料庫共 9 張核心資料表，欄位與 ORM 模型對齊，結構如下：
+
+
+| 資料表        | 主鍵／重要約束與外鍵                                                      | 欄位                                                                                                                                                                                                                                      |
+| :------------ | :------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users`       | PK`id`；UQ `email`（已移除 `display_name` 唯一約束 `users_username_key`） | `id`, `display_name`, `email`, `password`, `created_at`, `avatar_url`, `bio`, `avatar_object_key`                                                                                                                                         |
+| `member`      | PK`id`；UQ `google_sub`, `user_id`；FK `user_id → users(id)` (`CASCADE`) | `id`, `google_sub`, `email`, `name`, `picture`, `email_verified`, `created_at`, `updated_at`, `user_id`                                                                                                                                   |
+| `assets`      | PK`aid`；FK `owner_id → users(id)` (`SET NULL`)                          | `aid`, `asset_name`, `description`, `path`, `poly_count`, `vert_count`, `texture_resolution`, `is_pot`, `created_at`, `owner_id`, `object_key`, `file_name`, `file_size_bytes`, `tri_count`, `preview_object_key`, `thumbnail_object_key` |
+| `teams`       | PK`tid`；UQ `invite_code`                                                 | `tid`, `team_name`, `description`, `invite_code`, `created_at`, `avatar_object_key`                                                                                                                                                       |
+| `user_team`   | 複合 PK`(uid, tid)`；FK (`CASCADE`)                                       | `uid`, `tid`, `is_owner`, `joined_at`, `is_sub_admin`, `can_download`, `can_upload`, `can_delete`                                                                                                                                         |
+| `team_assets` | 複合 PK`(tid, aid)`；FK (`CASCADE`)                                       | `tid`, `aid`, `shared_at`                                                                                                                                                                                                                 |
+| `tags`        | PK`tgid`；UQ `tag_name`、`lower(tag_name)` 唯一索引                       | `tgid`, `tag_name`, `tag_type`                                                                                                                                                                                                            |
+| `asset_tags`  | 複合 PK`(aid, tgid)`；FK (`CASCADE`)                                      | `aid`, `tgid`, `created_at`                                                                                                                                                                                                               |
+| `user_tags`   | 複合 PK`(uid, tgid)`；FK (`CASCADE`)                                      | `uid`, `tgid`, `created_at`                                                                                                                                                                                                               |
+
+### ORM 與資料庫一致性整理
+
+整理前先在 pgAdmin 跑完 8 項資料完整性檢查（`member.user_id` 空值與重複、`member.email_verified`／`created_at`／`updated_at` 與 `asset_tags.created_at` 空值、`assets.owner_id` 空值、`users.display_name` 重複），結果**全為 0**。
+
+接著透過 Alembic 與 ORM 調整完成對齊：
+
+
+| 調整項目                    | 做法                                                                                                                                              |
+| :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `member`／`asset_tags` 約束 | `member.user_id`、`email_verified`、`created_at`、`updated_at` 及 `asset_tags.created_at` 補上 `NOT NULL`；`member.user_id` 補上 `UNIQUE`         |
+| `assets.owner_id`           | ORM 改為`nullable=True`、`ondelete="SET NULL"`，與資料庫一致，並處理無擁有者資產的回應                                                            |
+| `users` 欄位規則            | ORM 的`email`、`display_name` 改為 `nullable=False`；移除資料庫 `display_name` 的唯一約束 `users_username_key`，避免 Google 登入同名衝突          |
+| 時間欄位時區                | `asset_tags.created_at`、`member.created_at`、`member.updated_at`、`user_team.joined_at` 由無時區 `timestamp` 依 `Asia/Taipei` 轉為 `TIMESTAMPTZ` |
+| `v_team_asset_details` View | 以`CREATE OR REPLACE VIEW` 將擁有者關聯由 `INNER JOIN` 改為 `LEFT JOIN`，避免 `owner_id` 為 NULL 的已共享資產被漏掉                               |
+
+### 心得
+
+這週我透過 FORM 的資產、團隊與標籤，了解資料表如何用外鍵和中介表建立關聯，也學到可以用 View 整理重複的查詢。檢查資料庫時，我發現 ORM 的設定和實際資料表不一定一致，修改前還要先確認資料、時區與物件權限。這次調整 View 的連接方式也讓我明白，查詢寫法會影響哪些資料被保留下來。
 
 ## W06：身份驗證（JWT / OAuth2） {#OAuth}
 
-### 學習目標
+### 本週核心觀念
 
-實作註冊、登入、JWT 簽發，以及保護需要登入才能存取的端點。
+區分 authentication（確認身分）與 authorization（判斷操作權限）；Google OAuth／OIDC 處理第三方身分，本系統 JWT 與團隊權限則保護 FORM 資源。
 
-完成本週後，學生應該能：
+### 我的專案實際做法
 
-1. 說明 Authentication（身份驗證）與 Authorization（授權）的差異。
-2. 說明 OAuth 2.0、OpenID Connect（OIDC）、SSO、JWT 彼此的關係。
-3. 使用 Google OIDC 完成 SSO login。
-4. 將第一次登入的使用者建立到 PostgreSQL `members` table；再次登入則更新資料，不重複新增。
-5. 由自己的 FastAPI backend 簽發「本系統的 JWT」。
-6. 使用 JWT 保護需要登入才能存取的 endpoint。
-7. 說明 JWT 放在 `localStorage`、`sessionStorage`、HttpOnly cookie、memory 的風險差異。
-8. 能回答：JWT 被竄改、過期、帳號被停用、cookie 被刪除時，系統會發生什麼。
-9. 使用 AI 協助設計、實作、debug，但能自己畫出並解釋完整 authentication flow。
+- [app/routers/auth.py](app/routers/auth.py) 提供 `GET /api/auth/google/login`、`GET /api/auth/google/callback`、`GET /api/auth/me` 及 `POST /api/auth/logout`；[app/core/security.py](app/core/security.py) 驗證本系統身分。
+- [app/models/user.py](app/models/user.py) 的 `users` 是系統使用者；[app/models/member.py](app/models/member.py) 的 `member` 保存 Google 身分連結。資產以 `users.id` 作擁有者關聯，不能把 Google 的識別值當成同一個 ID。
+- 本次唯讀查證 `member.user_id` 外鍵存在，但資料庫尚未符合模型的非空及唯一約束，不能只依模型推論資料庫已強制一對一關係。(已進行修改，詳見 W05)
+- [app/core/permissions.py](app/core/permissions.py) 與團隊權限欄位用於區分下載、上傳及移除；前端登入入口見 [`authView.js`](../webui-lab/js/views/authView.js)。
+
+### 驗證方式與實測紀錄
+
+於測試環境使用 Google 測試帳號實測登入流程與權限控管（測試過程不重複開啟舊 callback 網址，亦不保存一次性授權碼）：
+
+1. **登入前驗證**：未登入時呼叫 `GET /api/users/me`，確認未通過驗證並拒絕存取（401）。
+2. **登入後驗證**：完成 Google OIDC 登入後呼叫 `GET /api/users/me`，確認正確取得使用者資訊（200）。
+3. **角色權限驗證**：以不同團隊成員角色及非成員帳號測試 `GET /api/assets/team-pool?tid={tid}` 與相關資產操作，確認越權請求被正確攔截（403）。
+4. **登出驗證**：執行登出後確認 session／cookie 已失效，重新呼叫 `GET /api/users/me` 回到未登入狀態。
+
+### 設計差異與驗證結果
+
+- **改採 Google OIDC 取代傳統帳密登入**：教材以帳號密碼註冊／登入為例，本專案改用 Google OIDC 進行身分驗證，因此未提供帳密註冊與登入路由（資料表保留欄位僅為結構設計考量，不視為已提供帳密登入功能）。
+- **登入與授權機制確認**：已完成 Google OAuth 往返流程、redirect URI、JWT 過期／session 與 cookie 行為，以及角色權限控管的實測，目前運作正常。
+
+### 心得
+
+這週我更清楚身分驗證和權限控管的差別：登入只能確認使用者是誰，還要根據團隊角色判斷可以操作哪些資產。透過 Google OIDC 登入和前後端的驗證流程，我也了解外部身分與系統使用者資料之間的關聯。實測未登入、非成員和登出後的情況，讓我知道除了確認登入成功，也要檢查沒有權限時是否能正確拒絕存取。
+
+## W07：EER Model and AI Gen Data {#EER}
+
+### 本週核心觀念
+
+用 ER/EER 分析實體、鍵與關係，再用可控測資和自動化測試驗證；AI 產生的資料仍需檢查外鍵、唯一性與隱私。
+
+### 我的專案實際做法
+
+- FORM 的實際實體是 `users`、`member`、`assets`、`teams`、`tags` 與各關聯表，並非教材教務系統的繼承模型。[app/models](app/models/) 是畫圖時的依據；`user_team`、`team_assets` 使用複合鍵。
+- [tests/test_asset_list_security.py](tests/test_asset_list_security.py) 使用 SQLite 隔離資料庫、FastAPI TestClient 和 migration 中的 View SQL 測試資產權限；[tests/test_teams_api.py](tests/test_teams_api.py) 測試團隊 API。
+- 本次執行後端 unittest 23 項，以及前端 `node --test tests\team-workspace.test.mjs tests\assets-tags.test.mjs` 14 項，均通過。
+
+## W08：Schema and Reuse Data Views {#ReuseView}
+
+### 本週核心觀念
+
+PostgreSQL schema 是物件命名空間，權限、`search_path` 和 View 的存取者／擁有者都要分開思考；重用 View 不等於把應用程式授權移交給資料庫。
+
+### 我的專案實際做法
+
+- 我目前在 View migration 和 repository 中使用 `public.v_team_asset_details` 與 `public.v_team_summary`，沒有在已檢查的 FORM 程式中建立教材的 `academic_eer`、`eer_subclass` 或 `eer_co`。
+- 指定團隊查詢由 [app/routers/asset.py](app/routers/asset.py) 先檢查成員資格，再呼叫 [team_views.py](app/repositories/team_views.py) 查 View；View 本身不取代成員授權。
+- 目前採用同步 SQLAlchemy Session，尚未導入 Async ORM（目前判斷改動成本高，所以應該不會修改）。
+
+## W09：進階查詢：分頁、篩選、搜尋 {#paging}
+
+### 本週核心觀念
+
+區分篩選、搜尋、排序與分頁各自的位置；大量資料應考量參數驗證、索引、SQL 注入、穩定排序及 `EXPLAIN`，View 不是效能保證。
+
+### 我的專案實際做法
+
+- `GET /api/assets/team-pool` 支援 `tid` 和 `q`；[app/routers/asset.py](app/routers/asset.py) 對取得的項目在 Python 進行 `q` 比對，指定 `tid` 時檢查成員資格。它不是資料庫端全文搜尋。
+- [`assetsView.js`](../webui-lab/js/views/assetsView.js) 在瀏覽器對已取得資產做搜尋及篩選；[`assetSort.js`](../webui-lab/js/components/assetSort.js) 對清單排序。這是目前實作位置，不是伺服器分頁。
+- [team_views.py](app/repositories/team_views.py) 用 SQLAlchemy 條件查詢 View。
+
+### 驗證方式與測試結果
+
+1. **API 權限與功能驗證（Swagger `/docs` 與前端畫面）**
+
+   - 以團隊成員帳號呼叫 `GET /api/assets/team-pool?tid={tid}`，確認回傳 `200 OK` 且資產清單、搜尋與排序功能運作正常。
+   - 改以非該團隊成員帳號呼叫同一個 `tid`，確認後端正確阻擋並回傳 `403 Forbidden`，不會洩漏跨團隊資產資料。
+2. **資料庫查詢計畫檢查（本機測試資料庫）**
+
+   ```sql
+   EXPLAIN SELECT tid, aid FROM public.v_team_asset_details WHERE tid = {tid};
+   ```
+
+   - 已於本機測試資料庫執行查詢計畫檢查，確認 `public.v_team_asset_details` 可正常解析並查詢預期欄位。
+
+### 遇到的問題與排查紀錄
+
+- **篩選與排序位置**：目前採整批讀取後交由 Python／前端進行篩選與排序，現有資料量下實測正常，但尚未做大量測資壓測，因此先不宣稱已完成查詢效能最佳化。
+- **後續優化方向**：未來若資料量成長，規劃定義伺服器端分頁上限與穩定排序，並依查詢計畫比較 offset／cursor 分頁及索引效益；權限阻擋已手動驗證通過，後續再視需要補上空結果與邊界條件的自動化測試。
+
+### 心得
+
+這週我更了解搜尋、篩選和排序可以由後端或前端負責，但處理的位置會影響資料量增加時的效能。目前 FORM 先取得資產清單，再進行篩選與排序，雖然現有資料量下運作正常，但還不能代表大量資料時也適用。我也學到查詢功能不只要確認結果正確，還要先檢查使用者是否有權限；之後希望進一步練習分頁和查詢計畫分析。
+
+## W10：錯誤處理、Logging、Middleware {#logging}
+
+### 本週核心觀念
+
+Exception handler 負責錯誤回應，request middleware 可追蹤請求；背景寫入可減少等待，但不保證 log 不遺失。敏感資料遮罩、存取權限及保留期限需先設計。
+
+### 我的專案實際做法
+
+- [app/routers/asset.py](app/routers/asset.py) 等路由使用 `HTTPException`，局部使用 logger 記錄失敗；[app/services/mesh_analyzer.py](app/services/mesh_analyzer.py) 和 [avatar.py](app/services/avatar.py) 也有局部日誌。
+- [app/main.py](app/main.py) 有 session 及 proxy middleware；但它們不是教材要求的 request logging middleware。
+
+### 心得
+
+這週的教材實作我目前還沒有做。雖然專案已有部分錯誤處理和日誌，但還沒有依照本週教材實作統一錯誤回應與請求紀錄。透過閱讀教材，我了解到錯誤處理和日誌能幫助排查問題，同時也要注意不要記錄敏感資料；之後我會再規劃並實作這些功能。
+
+## W11：Docker 化 {#Docker}
+
+### 本週核心觀念
+
+Dockerfile 是建立執行環境的配方，Image 是建好的唯讀映像，Container 則是映像的執行個體；Compose 用設定檔描述服務、網路、環境變數與掛載。Bind mount 將主機目錄掛進容器，Volume 則由 Docker 管理儲存空間；Restart Policy 控制 Docker daemon 重啟或容器退出時的重啟行為，但仍依賴 Docker Desktop／daemon 本身啟動。**映像檔不是資料庫備份**：我的 PostgreSQL 和 RustFS 資料不在 API 映像裡，仍須另行備份與驗證還原。
+
+教材問「為何不直接在 Windows 建立 Windows container？」Windows container 需要相容的 Windows 基礎映像與套件；本專案依賴的 Python／Linux 套件與部署流程以 Linux 為主，選 Linux container 較容易相容。Windows 基礎映像一般也較大、下載與建置可能較慢；使用 Linux container 更接近預計的 Linux 伺服器環境，能減少環境差異。這不是說 Windows container 無法使用，而是本專案選擇 Linux 較合適。
+
+### 我的專案實際做法
+
+
+| 項目         | 老師 W11 範例                             | 我的 FORM 3D 資產平台                                                                                                    |
+| ------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 環境         | Ubuntu VM／`C:\code\psql\api`             | Windows 11、Docker Desktop／WSL 2，專案在`C:\Dbs`                                                                        |
+| 容器配置     | 僅 FastAPI                                | Compose 管理`api`（`dbs-api-1`）；沿用既有 `form-rustfs` 並接到共用網路。PostgreSQL 仍在 Windows 本機，不由 Compose 管理 |
+| 資料庫與遷移 | 原生`psycopg`、`api_sessions`／`api_logs` | SQLAlchemy 搭配 psycopg driver，資料庫版本由 Alembic 管理                                                                |
+| 連線設定     | 使用區網 IP                               | 容器透過`host.docker.internal` 連 Windows PostgreSQL；RustFS 的容器內部 endpoint 與瀏覽器對外 endpoint 分開              |
+
+這次對照的新增／修改檔案與設定：
+
+- [Dockerfile](Dockerfile)：以 `python:3.10-slim` 安裝 [requirements.txt](requirements.txt)，複製應用與 Alembic，使用非 root 的 `app` 帳號執行 Uvicorn，並以 `/health` 做健康檢查。
+- [compose.yaml](compose.yaml)：只定義 `api`，從 `.env.docker` 以 `format: raw` 載入環境變數；預設把 `127.0.0.1:7777` 對應到容器 `7777`，以唯讀 bind mount 將相鄰的 `../webui-lab` 掛到 `/srv/webui`，且不自動建立不存在的主機目錄。使用既有外部網路 `form-api-network`、`json-file` 日誌輪替（每檔 `10m`、最多 `3` 檔），並已寫入 `restart: unless-stopped`。
+- [.dockerignore](.dockerignore)：排除 `.env*`、虛擬環境、Git、測試、備份與 SQL 等，避免把不需要的檔案或環境檔送進建置內容。
+- [.env.docker.example](.env.docker.example)：示範 `DATABASE_URL` 使用 `host.docker.internal`、`PUBLIC_DIRECTORY=/srv/webui`、`ROOT_PATH=`，並區分 `S3_ENDPOINT_URL=http://rustfs:9000` 與 `S3_PUBLIC_ENDPOINT_URL=http://localhost:9000`。實際密碼與金鑰只填在本機 `.env.docker`，不提交或貼進筆記。
+- [app/main.py](app/main.py) 使用 `ROOT_PATH` 和 `PUBLIC_DIRECTORY` 設定 FastAPI 與靜態檔案目錄，明確指定的目錄不存在時會報錯；[README.md](README.md) 記錄網路、連線與部署步驟。
+
+原本 [run.bat](run.bat) 在主機執行 Uvicorn 並啟用 `--reload`；Docker 映像內的後端程式不會熱重載，修改後端或依賴後需 `docker compose up -d --build api`。前端使用 bind mount，修改檔案通常不需重建映像，但瀏覽器可能需清除快取；修改 `.env.docker` 後需 `docker compose up -d --force-recreate api`，單純 `restart` 不會重新載入環境變數。
+
+### 驗證方式
+
+在 `C:\Dbs` 執行以下 PowerShell 指令進行驗證（最後一行僅查詢重啟政策，避免輸出環境變數或密鑰；若改用其他 `API_PORT`，健康檢查網址需同步調整）：
+
+```powershell
+docker compose config --quiet
+docker compose ps
+docker ps --filter "name=rustfs"
+curl.exe http://127.0.0.1:7777/health
+docker compose exec -T api python -c "from sqlalchemy import text; from app.core.db import _get_engine; print(_get_engine().connect().scalar(text('SELECT 1')))"
+docker compose exec -T api alembic current
+docker compose exec -T api alembic heads
+docker inspect --format '{{.Name}} restart={{.HostConfig.RestartPolicy.Name}}' dbs-api-1 form-rustfs
+```
+
+服務啟動後，可另外執行 `.\.venv\Scripts\python.exe .\scripts\smoke_test.py`，檢查健康端點、未登入保護及隱藏檔案存取；此檢查不會在一般測試收集時自動執行。
+
+**實測紀錄（唯讀核對）**
+
+
+| 檢查項目           | 結果                                                                                  | 備註                                            |
+| :----------------- | :------------------------------------------------------------------------------------ | :---------------------------------------------- |
+| Compose 設定與映像 | `config --quiet` 通過，映像 `dbs-api:latest` 存在                                     | 確認現有映像與設定可用（本次未重新 build）      |
+| 容器狀態與網路     | `dbs-api-1` 為 `Up (healthy)`，綁定 `127.0.0.1:7777->7777/tcp`；`form-rustfs` 為 `Up` | 皆位於`form-api-network`，容器內可解析 `rustfs` |
+| 容器權限與掛載     | 執行身分為`uid=999(app)`；`/srv/webui` 為唯讀 bind mount                              | 符合非 root 執行與前端唯讀原則                  |
+| API 與外部連線     | `/health` 回傳 `{"status":"ok"}`；`SELECT 1` 回傳 `1`；RustFS `head_bucket` 成功      | 後端對本機 DB 與內部 RustFS 皆連通              |
+| Alembic 遷移版本   | `current` 與 `heads` 皆為 `20261218_align_integrity (head)`                           | 遷移版本已對齊                                  |
+| 重啟政策           | `dbs-api-1`、`form-rustfs` 皆為 `unless-stopped`                                      | API 已寫入`compose.yaml`；待實際重開機驗證      |
+
+### 遇到的問題與排查紀錄
+
+* **`7777` 連接埠衝突**
+
+  * **現象**：啟動容器時 `7777` 無法綁定，因原本本機服務仍占用中。
+  * **解法**：先以 `$env:API_PORT = "7778"` 暫時啟動驗證；關閉舊服務後執行 `Remove-Item Env:API_PORT` 清除環境變數，再重建容器切回預設 `7777`。
+* **重開機後 `localhost:7777` 無法連線**
+
+  * **現象**：`dbs-api-1` 與 `form-rustfs` 皆停在 `Exited (255)`，連線被拒。
+  * **原因**：以 `docker inspect` 查出兩者的 `RestartPolicy.Name` 當時皆為 `no`。
+  * **解法**：執行 `docker update --restart unless-stopped dbs-api-1 form-rustfs` 補上重啟策略，並於 API 的 [compose.yaml](compose.yaml) 持久化 `restart: unless-stopped`；`form-rustfs` 因非本份 Compose 管理，需另行確認其原始啟動設定。
+* **`ROOT_PATH` 與 `PUBLIC_DIRECTORY` 設定**
+
+  * **原因與處理**：本機直接由根路徑存取，`ROOT_PATH=` 需留空，前端目錄設為容器內掛載路徑 `/srv/webui`。由於 `env_file` 採用 `format: raw` 會保留引號，若寫成 `ROOT_PATH=""` 反而會被當成含雙引號的字串，因此**不要加引號**。未來若啟用非空子路徑，前端根相對路徑與反向代理需一併調整。
+* **RustFS 預簽章網址解析差異**
+
+  * **原因與處理**：容器內部透過共用網路使用 `rustfs:9000` 呼叫儲存服務，但瀏覽器無法解析 Docker 內部名稱，混用會出現 `ERR_NAME_NOT_RESOLVED`。解法是將「內部操作 endpoint」與「對外公開 endpoint」拆開設定，且不可在簽章完成後再改寫網址（若從遠端裝置瀏覽，也不可使用 `localhost`）。
+
+### 心得
+
+這週我透過將 FORM 的 API 容器化，更了解映像檔、容器和 Compose 之間的關係，也學到容器啟動成功不代表資料庫和物件儲存都能正常連線。排查連接埠、重啟政策與 RustFS 位址時，我發現主機、容器和瀏覽器看到的網路環境並不相同，需要分別確認。之後我還要實際測試重開機後的啟動狀況，也要記得映像檔不能取代資料備份。
 
 ---
 
-### Authentication vs Authorization
+## W12：部署與整合專題 {#deploy}
 
-Authentication API
+### 本週核心觀念
 
-> 「你是誰？」
+這週的重點不是繼續增加大型功能，而是將前端、API、資料庫與物件儲存整合，確認登入、權限和主要操作能否展示。HTTP 200 只能代表服務有回應，還需要檢查錯誤情境、瀏覽器操作、安全設定與資料備份。
 
-例如：
+自動化測試可以反覆檢查程式行為；Smoke Test 則是對已啟動的服務做少量基本檢查，兩者不能取代實際使用者流程驗收。正式對外部署還要另外確認 HTTPS、反向代理、CORS、秘密管理及防火牆。
 
-- Google 確認這個人真的登入了某個 Google Account。
-- FastAPI 根據 JWT 確認 request 對應哪一個 member。
+### 我的專案實際做法
 
-Authorization API
-
-> 「你可以做什麼？」
-> 例如：
-
-- member 可以看自己的資料 (e.g. google calendar)。
-- 此member權限還是local控管，僅作用於local services，就此與Google無關了。
-
-### 先從 OIDC 登入，再理解 OAuth 2.0 授權
-
-本週建議不要一開始就從 OAuth 2.0 規格談起，而是先從學生最熟悉的情境開始：
-
-> **使用 Google 帳號登入FastAPI網站**
-
-這時我們首先要解決的問題是：
+我的期末專案是 FORM 3D 資產管理平台，目前主要在本機整合：
 
 ```text
-「這個使用者是誰？」
+瀏覽器 → webui-lab 前端 → FastAPI API
+                            ├─ Windows 本機 PostgreSQL
+                            └─ 既有 RustFS 容器
 ```
 
-這屬於：
+- [compose.yaml](compose.yaml) 管理 API 容器，前端由相鄰的 [`webui-lab`](../webui-lab/) 唯讀掛載；PostgreSQL 和 RustFS 沿用既有服務。API 預設只綁定 `127.0.0.1:7777`，這是本機 Demo 配置，不代表已完成公開部署。
+- [app/routers/auth.py](app/routers/auth.py) 使用 Google OIDC 登入；[app/core/security.py](app/core/security.py) 驗證 JWT，資產及團隊路由再依擁有者、成員與權限決定操作範圍。[asset.py](app/routers/asset.py) 的 `GET /api/assets/team-pool` 可依團隊查詢共享資產，指定 `tid` 時須先確認成員資格。
+- [app/main.py](app/main.py) 提供健康檢查並限制靜態檔案，拒絕以 `.` 開頭的路徑元件；Cookie 驗證的變更請求需符合相同 Origin。`.env` 與 `.env.docker` 由 [.gitignore](.gitignore) 排除，本次確認兩個檔案均未被 Git 追蹤；範例設定不應填入真實密碼或金鑰。
+- 目前前端與 API 由同一個服務提供，沒有在 API 加入寬鬆的跨來源 CORS 設定。RustFS 的瀏覽器存取另有儲存服務自己的 CORS，不能和 API CORS 混為一談；實際對外設定與存取政策仍需在部署環境確認。
+- [scripts/smoke_test.py](scripts/smoke_test.py) 是獨立的本機服務檢查，搭配 [tests](tests/) 中的隔離測試使用；不需要為了 Smoke Test 在正式資料庫建立測資。
 
-```text
-Authentication
-      ↓
-OpenID Connect (OIDC)
+### 驗證方式與實測紀錄
+
+在 `C:\Dbs` 執行：
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+docker compose ps
+docker ps --filter "name=rustfs"
+.\.venv\Scripts\python.exe .\scripts\smoke_test.py
 ```
 
-等登入完成後，再加入第二個需求：
 
-> **登入後，使用者希望讓我們的 FastAPI 系統讀取他的 Google Calendar。**
+| 項目            | 實測結果                                                                     | 驗證範圍與限制                                                                                                                          |
+| :-------------- | :--------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
+| 後端自動化測試  | 32 項`unittest` 通過                                                         | 涵蓋`/health`、未登入 `401`、權限不足 `403`、資源不存在 `404` 及靜態隱藏檔限制；使用隔離資料與 mock，非正式資料庫實測                   |
+| 本機 Smoke Test | `/health` 為 `200`、未登入 `GET /api/assets` 為 `401`、`/.git/HEAD` 為 `403` | 針對重建後運行中的本機 API 進行驗證；隱藏路徑預期回傳`4xx`（若回 `5xx` 則視為失敗）。另以 `curl.exe` 手動確認 `/.git/config` 同為 `403` |
+| 容器狀態        | API 為`Up (healthy)`，RustFS 為 `Up`；兩者重啟策略皆為 `unless-stopped`      | 已確認設定生效；尚未實際重開機驗證自動拉起                                                                                              |
+| 資料庫與儲存    | W11 已核對容器內`SELECT 1`、Alembic 版本及 RustFS bucket 連線                | 已確認後端連線正常；瀏覽器讀取預簽網址與完整 schema 仍待實測                                                                            |
 
-這時問題就變成：
+目前 `.venv` 未安裝 `pytest`，因此沿用專案既有的 `unittest`，並另外加上獨立的 `scripts/smoke_test.py`（不依賴測試框架收集，也不需要登入）。雖然 W04、W06 已有先前的實機 CRUD 與登入／權限測試紀錄，但在這次重建容器後尚未重新走完一次完整 Demo 流程。
 
-```text
-「這個使用者允許我們的系統做什麼？」
-```
+### 遇到的問題與排查紀錄
 
-這屬於：
+- **靜態目錄暴露 Git 中繼資料**：資安審查時發現未登入就能存取 `/.git/HEAD`（回傳 `200`）。補上隱藏路徑元件限制並重建 API 容器後，`/.git/HEAD` 與 `/.git/config` 已改為回傳 `403`。未來若正式部署，仍應將前端發佈至不含 `.git` 與秘密檔案的獨立目錄，不能只靠副檔名過濾或唯讀掛載。
+- **Cookie 變更請求的 CSRF 風險**：原本以 Cookie 驗證的表單操作缺少 `Origin` 檢查，若同站存在被控制的不同子網域，可能遭瀏覽器夾帶 Cookie 發起請求。目前針對 Cookie 驗證的變更請求已加上 `Origin` 比對（Bearer 驗證不受影響），並透過隔離測試確認邏輯正常。
+- **反向代理與可信來源設定**：目前 API 的 proxy middleware 信任所有來源的 forwarded headers；Cookie 的 `Secure` 旗標也依請求 scheme 判斷。若要透過反向代理對外服務，需限制外部直連後端，並由代理覆寫不可信標頭、保留正確的 `Host` 與 HTTPS scheme。
+- **預簽網址與敏感資訊保護**：資產 API 的 JSON 回應不包含獨立的 `object_key` 欄位，但 RustFS 預簽網址本身仍帶有物件路徑與簽章，在有效期間內取得連結者皆可讀取；因此日誌、筆記與對外分享紀錄都不應留存完整預簽網址、token、cookie 或其他憑證。
 
-```text
-Authorization
-      ↓
-OAuth 2.0
-```
+### 心得
 
-因此本課程採用以下學習順序：
-
-```text
-先登入
-  ↓
-OIDC
-「你是誰？」
-
-再取得額外權限
-  ↓
-OAuth 2.0
-「你允許我做什麼？」
-```
-
-但要注意：
-
-> **技術上 OIDC 是建立在 OAuth 2.0 之上的 identity layer。**
-
-所以這裡只是為了教學理解，先從 OIDC 的登入情境開始。
-
----
-
-## Case 1：使用 Google 帳號登入 FastAPI
-
-使用者進入我們的網站：
-
-```text
-[Browser]
-    |
-    | Sign in with Google
-    v
-[FastAPI]
-    |
-    | redirect
-    v
-[Google]
-    |
-    | 驗證 Google Account
-    v
-[FastAPI]
-```
-
-FastAPI希望知道：
-
-```text
-這個人是誰？
-```
-
-因此要求：
-
-```text
-openid
-email
-profile
-```
-
-Google完成身份驗證後，我們可能取得：
-
-```text
-sub
-email
-email_verified
-name
-picture
-```
-
-例如：
-
-```json
-{
-  "sub": "123456789",
-  "email": "amy@gmail.com",
-  "email_verified": true,
-  "name": "Amy",
-  "picture": "https://..."
-}
-```
-
-FastAPI接著可以：
-
-```text
-Google OIDC
-    ↓
-確認登入者身份
-    ↓
-取得 sub / email / name
-    ↓
-查詢 PostgreSQL members
-    ↓
-第一次登入 → INSERT member
-再次登入   → UPDATE member
-    ↓
-FastAPI 簽發自己的 App JWT
-```
-
-這一段的核心是：
-
-```text
-Authentication
-
-「這個登入者是誰？」
-```
-
----
-
-### Google Cloud Console
-
-- GMail > 認證信用卡才能開發
-- Create Project > search "oauth"
-- Google Auth Platform > 用戶端 > Input data
-- Add URI: https://demo.wke.csie.ncnu.edu.tw
-- Add Redirect URI: https://demo.wke.csie.ncnu.edu.tw/s115999999/api/auth/google/callback
-
-### Web UI
-
-> Header [(王) 王老師] 我要改成[登入]，click以gmail登入，登入後根據gmail資料顯示。API部分先保留，我會後端寫FastAPI串接。
-
-- `GET api/auth/google/login`: begin Google OAuth and redirect the browser.
-- `GET api/auth/me`: return the signed-in profile as JSON, for example `{ "name": "王老師", "email": "teacher@example.com", "picture": "https://..." }`.
-- Return `401 Unauthorized` from `api/auth/me` when the visitor is not signed in. The frontend then keeps the sign-in link visible.
-
-The frontend uses a same-origin session (`credentials: "same-origin"`). The backend must validate the Google identity and `email_verified` server-side, then manage the session with secure cookie attributes such as `HttpOnly`, `Secure`, and an appropriate `SameSite` policy. Do not put Google client secrets in browser code.
-
-> click icon: pull down dialoug with two functions: Settings and Logout
-
-```js
-async function logout() {
-    if (!window.confirm("確定要登出嗎？")) {
-        return;
-    }
-
-    logoutButton.disabled = true;
-    try {
-        const response = await fetch(new URL("auth/logout", API_PATH), {
-            method: "POST",
-            credentials: "same-origin"
-        });
-        if (!response.ok) {
-            throw new Error(`登出失敗：${response.status}`);
-        }
-        window.location.reload();
-    } catch (error) {
-        logoutButton.disabled = false;
-        console.error("無法登出", error);
-        window.alert("登出失敗，稍後再試");
-    }
-}
-```
-
-### API and DB
-
-```prompt
-加入gmail登入的API功能，我前端已經寫好，完成對應的：
-GET api/auth/google/login
-GET api/auth/me
-並於 ./psql/createtables.sql加入member table，可以記錄取地的gmail資訊，並透過JWT配合後端DB紀錄，於後續requests都可以順利完成
-```
-
-看懂修改的程式碼，並經過幾次對話修改。
-
-```prompt
-整理此對話的重要修改檔案與對應codes於oauth.md，並說明其技術觀念與細節。
-debug過程也隨後詳實記錄討論
-```
-
-### README.md / Google Login
-
-Google Developer:
-
-- Google Cloud Console > GMail登入
-- Try for feee: 還是要走完信用卡認證過程
-- Create Project > the Project > Search "oauth"
-- 建立OAuth用戶端 > 用戶端 > 網頁應用程式 > name
-- 新增URI (for CORS): https://demo.wke.csie.ncnu.edu.tw
-- 新增redirect URI: https://demo.wke.csie.ncnu.edu.tw/s115999999/api/auth/google/callback
-- Save
-
-Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`,
-`JWT_SECRET_KEY`, and `SESSION_SECRET_KEY` in `.env`. Register the exact value of
-`GOOGLE_REDIRECT_URI` as an authorized redirect URI in Google Cloud Console.
-For local HTTP development, set `AUTH_COOKIE_SECURE=false`; use `true` behind
-HTTPS in production. Set `AUTH_SUCCESS_REDIRECT_URL` to the frontend URL after
-login (including `/s115999999/` when deployed under that path).
-
-
-| Method | Path                        | Behavior                                                            |
-| ------ | --------------------------- | ------------------------------------------------------------------- |
-| `GET`  | `/api/auth/google/login`    | Redirect to Google sign-in                                          |
-| `GET`  | `/api/auth/google/callback` | OAuth callback; persists the member and sets an HttpOnly JWT cookie |
-| `GET`  | `/api/auth/me`              | Return`name`, `email`, and `picture`; returns `401` when signed out |
-
-- The callback is handled server-side.
-- The JWT is sent as a same-origin cookie by the browser; API clients may alternatively send it as `Authorization: Bearer`.
-- Notes and **subclass** endpoints require a valid JWT whose member still exists in
-  the database.
-
-### Google OAuth / JWT 登入紀錄
-
-本文整理目前 FastAPI 專案的 Google 登入流程、主要程式碼、PostgreSQL schema、部署設定與本次對話中的除錯結果。密碼、OAuth client secret、JWT secret 等值一律不記錄在本文。
-
-## 目前狀態摘要
-
-- 前端進入點：`GET /api/auth/google/login`。
-- 正式 Google callback：`GET /api/auth/google/callback`。Google Cloud Console 與 `GOOGLE_REDIRECT_URI` 必須逐字相同；目前使用公開 HTTPS host 與 `/s115999999` 部署前綴，路徑尾端**不加斜線**。
-- callback 別名仍存在：`/api/auth/callback`、`/api/auth/callback/`。正式設定仍建議統一使用上面的 `/google/callback` 路徑。
-- 登入成功後，後端以 HttpOnly cookie 傳 JWT；`GET /api/auth/me` 回傳登入者資料。
-- Notes 與 subclass 路由要求已驗證 JWT，health/version 等公開路由不受影響。
-- DB 連線及 `member` 表曾確認存在，但當時 API 使用的 `dev_user` 對 table 和 identity sequence 沒有權限。最新 SQL 已加入 GRANT；需以具備授權權限的 DB role 執行後才會生效。
-
-### 程式碼分工
-
-
-| 檔案                                                     | 責任與重要程式碼                                                                                                                                                                                                                                          |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [app/main.py](app/main.py)                               | 建立 FastAPI app，設定`root_path="/s115999999"`，掛載 `SessionMiddleware`，將 auth router 加到 `/api` router。OAuth state 存在短效 session cookie；靜態檔案最後才 mount，避免攔截 API。                                                                   |
-| [app/routers/auth.py](app/routers/auth.py)               | Authlib 註冊 Google OpenID Connect metadata 及`openid email profile` scope。`google_login()` 轉址到 Google；`google_callback()` 驗證授權回應、檢查 `sub/email/email_verified`、upsert member、簽發 JWT cookie；`read_current_member()` 提供前端 profile。 |
-| [app/core/security.py](app/core/security.py)             | 建立 HS256 JWT，驗證 cookie 或 Bearer token 的簽章、issuer、必要 claims 與期限，再以`sub` 作 member id。先驗 JWT、後取 DB，確保未登入請求可以直接得到 401。                                                                                               |
-| [app/repositories/member.py](app/repositories/member.py) | 使用參數化 SQL 將 Google profile 寫入`member`；`google_sub` 衝突時更新 profile。另依 JWT member id 查詢仍存在且已驗證的 member。                                                                                                                          |
-| [app/routers/notes.py](app/routers/notes.py)             | router 層級加入`Depends(get_current_member)`，保護整組 notes API。                                                                                                                                                                                        |
-| [app/routers/subclass.py](app/routers/subclass.py)       | router 層級加入同一個 member dependency，保護 subclass API。                                                                                                                                                                                              |
-| [app/core/db.py](app/core/db.py)                         | 由`DATABASE_URL` 建立 psycopg connection，FastAPI request 結束時關閉 connection。                                                                                                                                                                         |
-| [psql/createtables.sql](psql/createtables.sql)           | 定義`member` 表及 `dev_user` 的 table/identity sequence 權限。腳本也會刪除並重建 notes，請先修復檔尾未完成 SQL，並避免在有 notes 資料的正式 DB 執行整份腳本。                                                                                             |
-| [requirements.txt](requirements.txt)                     | 登入依賴包含 Authlib、PyJWT、httpx、itsdangerous；`itsdangerous` 是 Starlette SessionMiddleware 簽署 session 所需。                                                                                                                                       |
-| [.env.example](.env.example)                             | 設定名稱範本。正式 secret 只放在未提交的`.env` 或部署平台 secret store，不要把真實憑證寫進此範例或文件。                                                                                                                                                  |
-
-## 登入流程
-
-```text
-Browser
-	-> GET /api/auth/google/login
-	-> Authlib 建立 OAuth state，導向 Google
-	-> Google 驗證使用者，導回 GOOGLE_REDIRECT_URI
-	-> 後端檢查 state、交換 authorization code、驗證 OIDC userinfo
-	-> 確認 sub、email、email_verified=true
-	-> upsert public.member
-	-> 簽發 JWT，寫入 HttpOnly cookie
-	-> 303 redirect 到 AUTH_SUCCESS_REDIRECT_URL
-	-> 前端 GET /api/auth/me（same-origin cookie）
-	-> JWT 驗證後，以 member id 查 DB，再回傳 name/email/picture
-```
-
-### Google OAuth / OIDC
-
-前端只導向 login endpoint，不直接處理 Google client secret。Authlib 使用 Google 的 OpenID Connect discovery 文件取得授權與 token endpoint。`state` 用來關聯發起與返回的 OAuth 流程並降低 CSRF 風險；FastAPI 的 `SessionMiddleware` 透過 `SESSION_SECRET_KEY` 簽署 session cookie。callback 必須由 login 流程導入，直接在網址列打開 callback 沒有有效 state/code，不能當作登入測試。
-
-後端不以 email 當 Google 唯一識別，而使用 OIDC 的 `sub`（Google account subject）作為 `google_sub` unique key。email 必須存在且 `email_verified` 為 true 才接受。姓名、圖片可能不存在，所以 schema 欄位允許 NULL。
-
-### JWT 與後續 API
-
-JWT claims 包含：
-
-
-| Claim | 用途                                                       |
-| ----- | ---------------------------------------------------------- |
-| `sub` | 本系統`member.id`，不是 email 或 Google subject。          |
-| `iss` | 固定 issuer`wke-api`，防止接受其他 issuer 的 token。       |
-| `iat` | 簽發時間。                                                 |
-| `exp` | 到期時間，預設由`ACCESS_TOKEN_EXPIRE_SECONDS=28800` 控制。 |
-
-演算法固定為 HS256，不接受 token 自行指定其他演算法。瀏覽器使用 `HttpOnly` cookie，JavaScript 無法直接讀取；同時可讓 API client 以 `Authorization: Bearer <JWT>` 傳送。每個受保護 request 除了驗簽與期限，也會以 `sub` 查詢 DB，因此刪除/停用帳號後，舊 token 不會只靠簽章繼續被接受。
-
-生產環境設定 `AUTH_COOKIE_SECURE=true`，只透過 HTTPS 傳送 cookie；`SameSite=Lax` 適用一般 top-level Google redirect callback。`SESSION_SECRET_KEY` 和 `JWT_SECRET_KEY` 必須是彼此不同、不可預測的長隨機值。程式中的 development fallback 不可用於正式部署。
-
-## 資料表與權限
-
-`member` 的重要欄位：
-
-
-| 欄位                       | 說明                                                |
-| -------------------------- | --------------------------------------------------- |
-| `id`                       | 本系統 identity primary key，JWT 的`sub`。          |
-| `google_sub`               | Google OIDC 穩定識別值，unique；用於 login upsert。 |
-| `email`                    | Google 回傳且已驗證的 email。                       |
-| `name`, `picture`          | 前端 profile 欄位，可為 NULL。                      |
-| `email_verified`           | 只有 Google 回報已驗證時才可登入。                  |
-| `created_at`, `updated_at` | 建立與 profile 更新時間。                           |
-
-Repository 使用 `INSERT ... ON CONFLICT (google_sub) DO UPDATE`，所以首次登入新增會員，後續登入更新 Google profile，不會因同一帳號重複建立資料。資料庫 role 至少需要 member 的 SELECT/INSERT/UPDATE，以及 identity sequence 的 USAGE/SELECT。最新 SQL 內的授權概念如下：
-
-```sql
-GRANT SELECT, INSERT, UPDATE ON TABLE public.member TO dev_user;
-GRANT USAGE, SELECT ON SEQUENCE public.member_id_seq TO dev_user;
-```
-
-這些 GRANT 必須由 table/sequence owner 或有授權權限的管理角色執行。修改 SQL 檔本身不會改變已存在資料庫的權限。若正式環境的 API role 不是 `dev_user`，應把 `TO` 後面的角色換成實際 `DATABASE_URL` 使用者。
-
-## 部署設定
-
-正式環境的 OAuth callback URI 必須在 Google Cloud Console 的 OAuth 2.0 Web application client 中登記，且下列值要完全一致：
-
-```text
-Google Console Authorized redirect URI
-GOOGLE_REDIRECT_URI
-https://demo.wke.csie.ncnu.edu.tw/s115999999/api/auth/google/callback
-```
-
-scheme、host、deployment prefix、path 及結尾斜線都是比對的一部分。`/callback`、`/google/callback`、是否有尾端 `/` 是不同 URI。使用者瀏覽器在 `/s115999999/` 下方，但反向代理會移除部署前綴後轉送到 Uvicorn；`root_path` 負責告知 FastAPI 外部部署前綴。Google 仍要登記外部瀏覽器可到達的完整 HTTPS URI。
-
-認證相關環境變數：
-
-
-| 變數                          | 用途                                                     |
-| ----------------------------- | -------------------------------------------------------- |
-| `GOOGLE_CLIENT_ID`            | Google OAuth Web client ID。                             |
-| `GOOGLE_CLIENT_SECRET`        | Google OAuth client secret；僅後端使用。                 |
-| `GOOGLE_REDIRECT_URI`         | 完全匹配 Google Console 設定的 callback URL。            |
-| `JWT_SECRET_KEY`              | HS256 access token 簽章密鑰。                            |
-| `SESSION_SECRET_KEY`          | OAuth state session cookie 簽章密鑰，需與 JWT key 不同。 |
-| `AUTH_COOKIE_SECURE`          | HTTPS 部署設為`true`；僅本機 HTTP 開發才設 `false`。     |
-| `ACCESS_TOKEN_EXPIRE_SECONDS` | JWT 有效秒數。                                           |
-| `AUTH_SUCCESS_REDIRECT_URL`   | callback 登入完成後的前端 URL，需含`/s115999999/`。      |
-
-```env.example
-GOOGLE_CLIENT_ID=your-google-client-id
-GOOGLE_CLIENT_SECRET=your-google-client-secret
-GOOGLE_REDIRECT_URI=http://localhost:7777/api/auth/google/callback
-JWT_SECRET_KEY=replace-with-a-long-random-secret
-SESSION_SECRET_KEY=replace-with-a-different-long-random-secret
-AUTH_COOKIE_SECURE=true
-ACCESS_TOKEN_EXPIRE_SECONDS=28800
-AUTH_SUCCESS_REDIRECT_URL=http://localhost:7777/
-```
-
-改動 `.env` 後需重啟 Uvicorn，因為 OAuth client 在模組載入時讀取設定。若 callback 已經失敗，請重新從 login endpoint 發起一次流程，讓新的 state/code 配對完整。
-
-```prompt
-Add /api/auth/logout so that user can logout safely.
-```
-
-## 本次 Debug 時序
-
-### 1. 找出前端契約
-
-FastAPI workspace 自己的 `public/index.html` 是簡單占位頁；實際網站設定在外部 `C:\code\web\webui`。檢查實際前端後確認：登入連結指向 `/api/auth/google/login`，profile loader 使用 same-origin `GET /api/auth/me`，遇到 401 就維持登入按鈕。故後端採瀏覽器 redirect + cookie，而不是要求前端傳 Google ID token JSON。
-
-### 2. Callback 路徑回 404
-
-曾直接測試 `/s115999999/api/auth/callback/`，回應 `{"detail":"Not Found"}`。當時只有 `/api/auth/google/callback`，路徑確實不一致；後端增加 `/api/auth/callback` 和 `/api/auth/callback/` alias。Google Console 後來確認登記的是 `/api/auth/google/callback`，因此正式 `GOOGLE_REDIRECT_URI` 應採 canonical `/google/callback`，不要為了 alias 把 Console callback 改成另一條路徑。
-
-### 3. Google 回報 request invalid
-
-檢查 `.env` 發現 callback 值末尾有 `/`，但 Google Console 的 Authorized redirect URI 沒有 `/`。OAuth redirect URI 必須完全相同；已將 `.env` 改為無尾斜線的 canonical URL。透過 TestClient 呼叫 login endpoint，從回應 Location 的 query string 取出 `redirect_uri`，實際比對結果與 Console URL 相同。這證明後端送出的值正確，但仍需在部署伺服器重啟後從 login endpoint 重跑整個 OAuth 流程。
-
-### 4. callback 直接開啟與匿名 `/me`
-
-callback URL 直接在瀏覽器開啟時沒有 Google 返回的有效 state/code，不代表 OAuth 流程失敗；callback 應由 `/google/login` 開始。另一個測試發現未登入 `/me` 在 DB dependency 先連線且 DB 不可用時可能回 500。將 security dependency 拆成「先驗 JWT、再查 DB」兩段後，匿名請求可先回 401，不需開 DB connection。已用 TestClient 驗證無 DB 時仍為 401。
-
-### 5. OAuth callback 回 500：確認資料庫權限
-
-使用當時 `.env` 的資料庫設定做唯讀檢查，結果如下：
-
-- PostgreSQL connection 成功，`member` 與 `notes` relation 都存在。
-- 從 PostgreSQL catalog 讀到的 `member` 欄位與程式預期相符，identity sequence 為 `public.member_id_seq`。
-- 目前連線 role 為 `dev_user`，但 `has_table_privilege` 對 member 的 INSERT 和 SELECT 都是 false；`information_schema.columns` 也因權限不足回傳空集合。
-
-因此 callback 在 `upsert_google_member()` 執行 INSERT/ON CONFLICT 時會因 DB 權限不足失敗，這是當時 500 的已驗證根因。最新 `createtables.sql` 加入 member 與 identity sequence GRANT；但**尚未由工具驗證這些 GRANT 已在實際 DB 執行成功**。需用 owner/admin 執行授權，再重新開始 Google login 流程。
-
-### 6. 測試與驗證記錄
-
-- Pylance 對 auth/security/repository/main 等修改檔案沒有診斷。
-- `pip check` 無 broken requirements。
-- FastAPI smoke test 確認 health 是公開端點，未設定 OAuth 時 login 回 503，匿名 `/me` 與受保護的 notes 回 401。
-- 合成 JWT 測試確認 cookie 與 Bearer 都可驗證；錯誤 JWT 回 401。
-- OpenAPI 包含 login 與 `/me`，OAuth callback 隱藏於 schema。
-- login response 的 `redirect_uri` 曾經實際抽取並確認為 Google Console 設定的精確 URL。
-- 曾出現 Starlette 對 `httpx` TestClient 的 deprecation warning；測試仍成功，這不是 callback 500 的原因。
-- 真正的 Google-to-Google code exchange 與成功後 member upsert 尚未在本機端到端重跑；需先套用資料庫 GRANT，並在部署環境從 login endpoint 完整測試。
-
-## 安全與維運提醒
-
-- 本次對話曾貼出 Google client secret；應立即在 Google Cloud Console 輪替該 secret，更新部署環境後再撤銷舊值。此文件不保存該值。
-- `AUTH_COOKIE_SECURE=true`，確保只有在https時傳送。
-- 若 `JWT_SECRET_KEY` 或 `SESSION_SECRET_KEY` 仍是範例 placeholder，請先換成兩個互不相同的高熵隨機值。更換 JWT key 會使既有 JWT 全數失效；更換 session key 會使進行中的 OAuth state session 失效，需要重新登入。
-- 不要把 `.env`、OAuth secrets、JWT、cookie 值或帶 authorization code 的完整 callback URL commit 到 Git、issue 或文件。
-- 執行 `psql/createtables.sql` 前先修復目前檔尾未完成的 `SELECT *`。此腳本前段會 `DROP TABLE IF EXISTS notes`，正式 DB 請採非破壞性的 migration 或只執行需要的 member/GRANT SQL。
-
-## 心得
-
-做完初步的 Google OAuth / JWT 登入後，我建立了一張 member 來存第三方登入的資訊，但因為系統原本就有 `users`表記錄基本資料，我決定將計就計，把兩者拆成系統核心 users 和第三方綁定 member 的架構。使用者第一次用 Google 登入時，後端會先在 users 建立一筆主紀錄，再把 Google profile 寫入 member 並建立外鍵關聯，讓後續的 JWT sub 統一採納核心 users.id。在這個過程中我也遇到 email 與 password 的重複問題：如果直接強制每個 users 都填密碼，Google 登入就會卡住，但如果把 password 和 email 的條件放寬，將 password 設為可空值，就能同時兼顧一般帳密註冊與 Google OIDC 登入。保留這兩個欄位能為未來的擴充留下很大的操作空間。
-
-測試
+這週把前面做完的前端、API、資料庫和物件儲存放在一起總體檢，才發現「容器能跑、`curl` 打 `/health` 有回應」離真正可安全展示還有一段距離。透過這次資安審查與測試，我更清楚登入驗證、權限控管、靜態目錄與部署環境各自會出什麼問題，也必須分開驗證。AI 確實能加快找出盲點、補齊測試，但測試有沒有貼合實際架構、會不會動到真實資料，以及哪些操作還是得靠自己在瀏覽器裡親手點一遍確認，這些判斷終究還是要自己把關。

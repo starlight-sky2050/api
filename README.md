@@ -82,7 +82,165 @@ The API is available at:
 - Swagger UI: http://127.0.0.1:8888/docs
 - ReDoc: http://127.0.0.1:8888/redoc
 
+Team list and workspace URLs (`/teams` and `/teams/{tid}`) are browser history
+routes. Reverse proxies must forward these paths to the application so refreshes
+can load the frontend.
+
+Cookie-authenticated POST, PUT, PATCH, and DELETE requests require an `Origin`
+matching the application's scheme, host, and port. Clients that cannot send an
+Origin should use Bearer authentication instead. A reverse proxy must preserve
+the public Host, overwrite untrusted forwarded headers, and provide the correct
+forwarded scheme; the application currently trusts proxy headers from all
+sources, so restrict direct access to trusted proxies. The static server denies
+dot-prefixed path components; for deployment, serve a dedicated frontend
+release directory without `.git`, secrets, or other private files.
+
+## Docker: API with existing PostgreSQL and RustFS
+
+The Compose file starts only the API. It does not create, recreate, stop, or
+mount data from the existing PostgreSQL or RustFS containers. The frontend is
+mounted read-only from the sibling `..\webui-lab` directory. Python 3.10 is
+used to match the current development environment; the API runs as a non-root
+user. Compose 2.30 or later is required for `env_file.format: raw`.
+
+1. Copy `.env.docker.example` to `.env.docker` and fill in the Google client
+   credentials, distinct JWT/session secrets of at least 32 characters, the
+   PostgreSQL connection string, and the existing RustFS access and secret
+   keys. Never commit or share this file. Percent-encode special characters in
+   the PostgreSQL username and password. With raw format, quotes and `$`
+   characters are preserved literally; do not wrap values in quotes.
+   `DATABASE_URL` uses `host.docker.internal` for PostgreSQL on the Windows
+   host. PostgreSQL must accept the Docker host connection in `pg_hba.conf`
+   and the firewall; use appropriately scoped rules.
+2. Keep `PUBLIC_DIRECTORY=/srv/webui` for the supplied mount and `ROOT_PATH=`
+   for direct localhost access. `ROOT_PATH` configures FastAPI behind a proxy,
+   but the current frontend uses root-relative URLs such as `/api`, so a
+   nonempty prefix also requires proxy/frontend routing changes.
+3. Keep `S3_ENDPOINT_URL=http://rustfs:9000` for internal S3 calls, and set
+   `S3_PUBLIC_ENDPOINT_URL` to an address reachable by the user's browser,
+   e.g. `http://localhost:9000` on the same machine. A remote browser needs
+   a reachable public address instead. Do not rewrite an already-signed URL:
+   its host is part of the S3 signature.
+4. Attach the **existing** RustFS container to a shared network without
+   changing its mounts or restarting it. For the existing container named
+   `form-rustfs`, run these commands from the project directory:
+
+   ```powershell
+   if (-not (Test-Path .env.docker)) { Copy-Item .env.docker.example .env.docker }
+   # Edit .env.docker locally before starting.
+   docker network inspect form-api-network *> $null
+   if ($LASTEXITCODE -ne 0) { docker network create form-api-network }
+   docker network connect --alias rustfs form-api-network form-rustfs
+   ```
+
+   Run `network connect` only if `form-rustfs` is not already attached; inspect
+   with `docker network inspect form-api-network`. The network is external to
+   Compose and must remain present while the API uses it. If RustFS is
+   replaced, attach the replacement with the same alias. Do not use
+   `docker compose down -v` to manage existing storage.
+
+5. Validate and start the API. `7777` is the default host port; if it is in
+   use, set `API_PORT` in the same PowerShell session, for example:
+
+   ```powershell
+   $env:API_PORT = "7778"
+   docker compose config --quiet
+   docker compose up -d --build api
+   docker compose ps
+   ```
+
+   The application startup runs `create_all` and seeds system tags; it is not
+   a read-only database check. It does not automatically run Alembic.
+
+6. Verify health, database connectivity, migration state, and RustFS access:
+
+   ```powershell
+   curl.exe http://127.0.0.1:7778/health
+   docker compose exec -T api python -c "from sqlalchemy import text; from app.core.db import _get_engine; print(_get_engine().connect().scalar(text('SELECT 1')))"
+   docker compose exec -T api alembic current
+   docker compose exec -T api alembic heads
+   docker compose exec -T api python -c "from app.services.storage import _internal_client; from app.core.config import settings; _internal_client().head_bucket(Bucket=settings.S3_BUCKET_NAME); print('RustFS bucket reachable')"
+   ```
+
+   The example health URL assumes `API_PORT=7778`; otherwise use the selected
+   port. Validate a generated preview/download link in the intended browser
+   too, since successful internal access does not prove browser reachability.
+   Google OIDC also requires the callback URL for the selected host and port to
+   be registered with Google. Do not run `alembic upgrade` unless the target
+   database and migration permissions have been reviewed.
+
 ## API Endpoints
+
+The legacy generic user CRUD routes, single-asset tag lookup, single-tag lookup,
+duplicate team-asset deletion route, and sample item routes have been removed.
+Use `/api/users/me`, asset responses with embedded tags, `GET /api/tags`, and
+`DELETE /api/team-assets/{tid}/{aid}` instead. All remaining `/api` write
+operations require authentication; asset updates are restricted to the owner.
+
+### User and team avatars
+
+Run `alembic upgrade head` before deploying. Authenticated users can upload a
+JPG, PNG, or WebP (up to 5 MB) to `POST /api/users/me/avatar`; team owners and
+sub-admins can provide `avatar` in `PATCH /api/teams/{tid}`. Team creation
+accepts an optional `avatar` in `POST /api/teams`. Both team endpoints use
+multipart form data for `team_name`, `description`, and `avatar`; an empty
+description clears it on update, while an omitted description is unchanged.
+Images are center-cropped,
+oriented from EXIF, and stored as 256×256 WebP in the private RustFS bucket.
+Responses use one-hour signed URLs. A custom user avatar takes precedence over
+the existing Google/default image. If old-object cleanup fails after the
+database update, the API reports that the new avatar was saved but cleanup
+failed.
+
+### Asset tags and filters
+
+Run `alembic upgrade head` before starting the API. Startup seeds the nine
+system tags; existing custom tags on assets are associated with their owners
+by the migration. `GET /api/tags?scope=personal|team` returns separate
+`system_tags` and `custom_tags`; team scope includes tags on shared assets.
+`POST /api/tags/custom` creates or reuses a tag and optionally attaches it to
+an editable asset. `DELETE /api/tags/custom/{tgid}` removes a personal custom
+tag and its bindings to the caller's assets; other users' bindings are kept,
+and an unreferenced tag is removed. Asset tag changes require the owner or a manager of a team
+sharing the asset. The former unrestricted tag mutation endpoints are removed.
+`GET /api/assets` requires login and lists only owned or team-shared assets.
+All warehouse asset responses include their tags.
+
+The face-count filter uses an inclusive triangle range from 0 to 5,000,000.
+Empty texture resolution is classified as untextured. Asset uploads optionally
+accept a PNG thumbnail (up to 5 MB and 4096 pixels per side); the browser
+generates a 512 × 320 preview when possible. Thumbnails are private objects,
+served through short-lived signed URLs and deleted with their assets. Older
+assets without thumbnails retain the default cover.
+
+### `GET /api/assets/team-pool`
+
+Run `alembic upgrade head` before deploying: team lists and shared-asset lists
+depend on the `public.v_team_summary` and `public.v_team_asset_details` views.
+Asset owner profiles come from `public.users`; Google `member` records are
+optional and are not the asset owner identity.
+
+Requires authentication. Without `tid`, returns other users' assets shared with
+the current user's teams, once per asset, including visible `teams`,
+`owner_name`, and effective `can_download`. With `tid`, requires membership in
+that team and returns all its shared assets, including the caller's own, with
+team details and permission summaries. Optional `q` matches the asset, owner,
+or visible team name. Team upload availability is
+reported as `can_upload` in `GET /api/teams`. A team upload first creates the
+personal asset, then shares it; if sharing fails, the asset remains personal.
+The former `GET /api/team-assets/{tid}` association list has been removed;
+use the `tid` mode above. Sharing and removal remain available through
+`POST` and `DELETE /api/team-assets/{tid}/{aid}`.
+
+Asset responses do not include RustFS object keys or internal paths. List
+responses provide `file_name`, metadata, tags, and a signed `thumbnail_url`
+when available. The `tid` mode includes `can_download`, `can_edit`, and
+`can_remove` per asset.
+Download permission includes ownership or permission in any sharing team;
+editing asset metadata requires ownership; removal refers only to the
+association with this team and requires its delete permission. Asset-tag
+editing has its own owner or sharing-team manager rule. These summaries do not
+replace authorization checks on the corresponding operations.
 
 ### `GET /health`
 
@@ -101,28 +259,6 @@ Returns the current API version.
 ```json
 {
   "version": "0.1.0"
-}
-```
-
-### `POST /items`
-
-Accepts an item and returns the validated request data.
-
-Request body:
-
-```json
-{
-  "name": "Notebook",
-  "price": 12.5
-}
-```
-
-Response body:
-
-```json
-{
-  "name": "Notebook",
-  "price": 12.5
 }
 ```
 
@@ -186,8 +322,8 @@ on the same cookie host when a different URL is required. Google sign-in request
 only `openid email profile`; no Drive credentials are stored. A state mismatch
 redirects to `/?error=oauth_state`; restart sign-in if this
 occurs.
-`GET /api/auth/me` returns the current profile, and `POST /api/auth/logout`
-clears the authentication cookie.
+`GET /api/auth/me` returns the current profile, and authenticated
+`POST /api/auth/logout` clears the authentication cookie.
 The `/api/note` endpoints require a valid JWT in that cookie or a Bearer
 authorization header.
 
@@ -212,9 +348,11 @@ psql "$env:DATABASE_URL" -f .\psql\migrations\20261112_allow_duplicate_team_name
 ## RustFS asset storage
 
 Configure `S3_ENDPOINT_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_NAME`
-and `S3_REGION` in `.env`. The endpoint must be reachable by both the API and
-the user's browser. The application creates the bucket if missing, without
-granting public access; keep an existing bucket private. Downloads use S3v4
+and `S3_REGION` in `.env`. The API uses `S3_ENDPOINT_URL` for storage operations
+and signs browser URLs with `S3_PUBLIC_ENDPOINT_URL` when provided; otherwise it
+uses the internal endpoint for both. The application creates the bucket if missing, without
+granting public access; keep an existing bucket private. The application adds a
+bucket CORS rule allowing cross-origin GET and HEAD requests. Downloads use S3v4
 presigned URLs valid for 300 seconds, so protect the URL like a temporary credential.
 
 On an existing database, first apply the earlier SQL migrations described above
@@ -237,10 +375,14 @@ Drive asset records remain but cannot be downloaded. This migration is irreversi
 New uploads use `POST /api/assets` with multipart form fields `file`, `asset_name`,
 `description`, and optional `poly_count`, `tri_count`, `vert_count`, and
 `texture_resolution`. Positive manual counts and a nonempty manual resolution
-override analysis. The resolution should be in `widthxheight` form for POT detection. Files are
-stored in the private RustFS bucket; a multi-file glTF must be
-packaged as a zip. Owners can download the original file at
+override analysis. The resolution should be in `widthxheight` form for POT detection.
+New uploads accept GLB, OBJ, STL and PLY only; convert glTF to GLB.
+Files are stored in the private RustFS bucket. Owners can download the original file at
 `GET /api/assets/{aid}/download` and delete it with `DELETE /api/assets/{aid}`.
+Only the asset owner can update its name and description with
+`PATCH /api/assets/{aid}`. The name is trimmed and cannot be blank or null;
+the description may be null. Geometry, texture, and file fields cannot be
+changed through this endpoint.
 Team owners have all permissions. Other members need `can_download` to
 download a team-shared asset, `can_upload` to share an asset they own, and
 `can_delete` to remove a team association (not the asset or object).
@@ -250,6 +392,9 @@ through the PUT endpoint also persists all three asset permissions. Only an owne
 dissolve the team. No one can change an owner's permissions or remove an owner.
 `PUT /api/teams/{tid}/members/{uid}/permissions` takes
 `{"can_download":true,"can_upload":false,"can_delete":false,"is_sub_admin":false}`.
+Use `GET /api/teams` to find a team by `tid`; use
+`GET /api/teams/{tid}/members` for the four permission fields of each member.
+The single-team GET and individual member-permissions GET endpoints are removed.
 The migration preserves existing recognized grants, but does not promote legacy
 `team_admin` grants or retain custom permission codes.
 
@@ -260,25 +405,43 @@ the code cannot revoke previously shared copies.
 After authorization, downloads return a presigned URL and the browser connects
 directly to RustFS. URLs cannot be revoked individually before expiry.
 
+`GET /api/assets/{aid}` requires authentication and asset ownership or membership
+in a team sharing the asset. Owners and members with download permission receive
+a 300-second inline URL for the original model; other members receive a
+60-second URL for a texture-free GLB preview with vertex colors baked from
+the original appearance. Vertices are welded before simplification, targeting
+35% of the cleaned face count with a 60-face floor and a 1,500-face ceiling.
+If simplification cannot meet the target after retrying, no preview is issued
+rather than exposing the original geometry. Invalid or empty models cannot be
+previewed. Previously uploaded assets do
+not automatically get a low-poly preview; upload them again if one is needed.
+Three.js is loaded from unpkg, and the browser must be able to reach it and the
+configured S3 endpoint. Anyone receiving a preview URL can save or share its
+contents until expiry; LOD and short-lived links reduce exposure, not prevent
+copying. Models at or below 60 faces may retain their original geometry in the
+sanitized preview. Vertex colors also reveal an approximation of the original
+appearance, though the texture images and UVs are removed.
+
 The API does not move or infer files from legacy path-only assets; those assets
 can be deleted as records but cannot be downloaded by this endpoint.
 
-The existing `/api/views/teams/{tid}/members`, `/api/views/teams/{tid}/assets`,
-and `/api/views/users/{uid}/assets` endpoints query ORM tables directly; their
-URLs remain unchanged. The `20261130_drop_views` migration removes the three
-legacy PostgreSQL views with `CASCADE`. Review any downstream dependencies
-before upgrading, and run it using the views' owner or an administrator.
+`GET /api/teams/{tid}/members` and `GET /api/assets/team-pool?tid={tid}`
+require team membership. Shared asset details come from `v_team_asset_details`.
+The former `/api/views` routes
+have been removed; personal assets are available from `GET /api/assets`.
+The `20261130_drop_views` migration removes the three legacy PostgreSQL views
+with `CASCADE`. Review downstream dependencies before upgrading, and run it
+using the views' owner or an administrator.
 
-Uploads are analyzed in memory before being sent to RustFS. GLB, self-contained
-glTF, OBJ, STL, and PLY models yield vertex and triangulated face counts; PNG,
-JPEG, WebP, and TGA images yield dimensions and power-of-two status. Embedded
-model textures are also detected when available. External glTF/OBJ dependencies
+Uploads are analyzed in memory before being sent to RustFS. GLB, OBJ, STL, and
+PLY models yield vertex and triangulated face counts. Embedded model textures
+are also detected when available. External GLB/OBJ dependencies
 are not uploaded or resolved by this single-file flow. For OBJ files,
 `poly_count` is the number of original four-vertex faces if any exist; otherwise
 it is estimated as `tri_count // 2`, including for triangle-only models. This
-estimate is not a measured quad count. Unsupported formats such as FBX and ZIP,
-or files that fail analysis, are still uploaded with zero counts and no texture;
-the failure is logged. Existing assets receive a default triangle count of zero
+estimate is not a measured quad count. Unsupported formats are rejected; files
+that fail analysis are still uploaded with zero counts and no texture, and the
+failure is logged. Existing assets receive a default triangle count of zero
 and are not automatically reanalyzed.
 
 `GET /api/users/me/storage` sums recorded file sizes owned by the user and

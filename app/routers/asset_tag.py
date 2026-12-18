@@ -3,25 +3,25 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db_session
+from app.core.security import get_current_user
+from app.models.asset import Asset
 from app.repositories.asset import AssetRepository
 from app.repositories.asset_tag import AssetTagRepository
+from app.repositories.member import UserProfile
 from app.repositories.tag import TagRepository
 from app.schemas.asset_tag import AssetTagResponse
 
 router = APIRouter(prefix="/api/asset-tags", tags=["asset-tags"])
 
 
-@router.get("/{aid}", response_model=list[AssetTagResponse])
-def get_tags_by_asset(
-    aid: int,
-    session: Session = Depends(get_db_session),
-) -> list[AssetTagResponse]:
-    if AssetRepository(session).get_by_id(aid) is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Asset not found",
-        )
-    return AssetTagRepository(session).get_tags_by_asset(aid)
+def require_tag_editor(session: Session, aid: int, uid: int) -> Asset:
+    repository = AssetRepository(session)
+    asset = repository.get_by_id(aid)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if not repository.can_edit_tags(asset, uid):
+        raise HTTPException(status_code=403, detail="無權修改此資產的標籤。")
+    return asset
 
 
 @router.post(
@@ -33,12 +33,9 @@ def add_tag_to_asset(
     aid: int,
     tgid: int,
     session: Session = Depends(get_db_session),
+    current_user: UserProfile = Depends(get_current_user),
 ) -> AssetTagResponse:
-    if AssetRepository(session).get_by_id(aid) is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Asset not found",
-        )
+    require_tag_editor(session, aid, current_user["id"])
     if TagRepository(session).get_by_id(tgid) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -76,7 +73,9 @@ def remove_tag_from_asset(
     aid: int,
     tgid: int,
     session: Session = Depends(get_db_session),
+    current_user: UserProfile = Depends(get_current_user),
 ) -> Response:
+    require_tag_editor(session, aid, current_user["id"])
     if not AssetTagRepository(session).remove_tag_from_asset(aid, tgid):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

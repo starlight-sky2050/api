@@ -14,6 +14,7 @@ class Settings:
     ACCESS_TOKEN_EXPIRE_SECONDS: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_SECONDS", "28800"))
     AUTH_SUCCESS_REDIRECT_URL: str = os.getenv("AUTH_SUCCESS_REDIRECT_URL", "/")
     S3_ENDPOINT_URL: str = os.getenv("S3_ENDPOINT_URL", "http://127.0.0.1:9000")
+    S3_PUBLIC_ENDPOINT_URL: str | None = os.getenv("S3_PUBLIC_ENDPOINT_URL", None)
     S3_ACCESS_KEY: str = os.getenv("S3_ACCESS_KEY", "")
     S3_SECRET_KEY: str = os.getenv("S3_SECRET_KEY", "")
     S3_BUCKET_NAME: str = os.getenv("S3_BUCKET_NAME", "form-3d-assets")

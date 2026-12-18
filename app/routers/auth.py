@@ -115,7 +115,7 @@ def read_current_user(
     return profile
 
 
-@router.post("/logout")
+@router.post("/logout", dependencies=[Depends(get_current_user)])
 def logout(request: Request) -> Response:
     response = Response(
         content='{"message":"Logged out"}',

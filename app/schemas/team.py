@@ -33,3 +33,7 @@ class TeamResponse(BaseModel):
     invite_code: str | None
     created_at: datetime
     member_count: int | None = None
+    can_upload: bool = False
+    is_owner: bool = False
+    is_sub_admin: bool = False
+    avatar_url: str | None = None

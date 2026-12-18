@@ -9,7 +9,9 @@ __pycache__/
 # === FastAPI & Environment Variables ===
 # 環境變數設定檔（包含資料庫密碼）
 .env
-.env.local
+.env.*
+!.env.example
+!.env.docker.example
 
 # FastAPI / Uvicorn 執行的 log 日誌檔
 *.log

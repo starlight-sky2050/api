@@ -55,6 +55,7 @@ def create_db_tables() -> None:
     from app.models.team_asset import TeamAsset
     from app.models.user import User
     from app.models.user_team import UserTeam
+    from app.models.user_tag import UserTag
 
     Base.metadata.create_all(
         bind=_get_engine(),
@@ -67,6 +68,7 @@ def create_db_tables() -> None:
             Member.__table__,
             Tag.__table__,
             UserTeam.__table__,
+            UserTag.__table__,
         ],
     )
 

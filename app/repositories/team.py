@@ -1,31 +1,40 @@
 import secrets
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import Column, Integer, MetaData, Table, select, text
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
 from app.models.team import Team
 from app.models.user_team import UserTeam
 
 
+team_summary = Table(
+    "v_team_summary",
+    MetaData(),
+    Column("tid", Team.tid.type),
+    Column("team_name", Team.team_name.type),
+    Column("description", Team.description.type),
+    Column("avatar_object_key", Team.avatar_object_key.type),
+    Column("invite_code", Team.invite_code.type),
+    Column("created_at", Team.created_at.type),
+    Column("member_count", Integer),
+    schema="public",
+)
+
+
 class TeamRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def get_my_teams(self, user_id: int) -> list[tuple[Team, int]]:
-        counts = (
-            select(UserTeam.tid, func.count(UserTeam.uid).label("member_count"))
-            .group_by(UserTeam.tid)
-            .subquery()
-        )
+    def get_my_teams(self, user_id: int) -> list[tuple[RowMapping, UserTeam]]:
         statement = (
-            select(Team, counts.c.member_count)
-            .join(UserTeam, UserTeam.tid == Team.tid)
-            .join(counts, counts.c.tid == Team.tid)
+            select(team_summary, UserTeam)
+            .join(UserTeam, UserTeam.tid == team_summary.c.tid)
             .where(UserTeam.uid == user_id)
-            .order_by(Team.tid)
+            .order_by(team_summary.c.tid)
         )
-        return [(team, count) for team, count in self.session.execute(statement)]
+        return [(row, row[UserTeam]) for row in self.session.execute(statement).mappings()]
 
     def get_by_id(self, tid: int) -> Team | None:
         return self.session.get(Team, tid)
@@ -61,7 +70,7 @@ class TeamRepository:
         )
         self.session.commit()
 
-    def create(self, team_data: dict[str, Any], owner_id: int) -> Team:
+    def create(self, team_data: dict[str, Any], owner_id: int, *, commit: bool = True) -> Team:
         team_data = dict(team_data)
         invite_code = self._generate_invite_code()
         while self.get_by_invite_code(invite_code) is not None:
@@ -81,8 +90,9 @@ class TeamRepository:
                 ),
                 {"uid": owner_id, "tid": team.tid},
             )
-            self.session.commit()
-            self.session.refresh(team)
+            if commit:
+                self.session.commit()
+                self.session.refresh(team)
             return team
         except Exception:
             self.session.rollback()

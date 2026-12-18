@@ -6,14 +6,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
-from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.core.config import settings
-from app.core.db import create_db_tables
+from app.core.db import _get_session_factory, create_db_tables
 from app.core.security import validate_auth_secrets
+from app.repositories.tag import TagRepository
 import app.models.team
 import app.models.user
 import app.models.tag
@@ -25,6 +25,8 @@ mimetypes.add_type("application/javascript", ".js", strict=True)
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     validate_auth_secrets()
     create_db_tables()
+    with _get_session_factory()() as session:
+        TagRepository(session).seed_system_tags()
     yield
 
 
@@ -44,24 +46,22 @@ class SchemeSessionMiddleware:
         await middleware(scope, receive, send)
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(lifespan=lifespan, root_path=os.getenv("ROOT_PATH", ""))
 app.add_middleware(
     SchemeSessionMiddleware,
     secret_key=settings.SESSION_SECRET_KEY,
 )
 app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
-from app.routers import asset, asset_tag, auth, team, team_asset, team_member, user, tag, views  # 匯入路由模組
+from app.routers import asset, asset_tag, auth, team, team_asset, team_member, user, tag  # 匯入路由模組
 app.include_router(asset.router) # 註冊 assets 路由
 app.include_router(asset_tag.router) # 註冊 asset-tags 路由
 app.include_router(auth.router) # 註冊 authentication 路由
 app.include_router(team.router) # 註冊 teams 路由
 app.include_router(team_member.router) # 註冊 team-members 路由
 app.include_router(team_asset.router) # 註冊 team-assets 路由
-app.include_router(team_asset.team_router)
 app.include_router(user.router) # 註冊 users 路由
 app.include_router(tag.router) # 註冊 tags 路由
-app.include_router(views.router) # 註冊 database view 路由
 
 
 # api路徑
@@ -76,20 +76,19 @@ def health_check():
 def version_check():
     return {"version": "0.1.0"}
 
-class Item(BaseModel):
-    name: str
-    price: float
-
-@app.post("/items")
-@app.post("/api/items")
-def create_item(item: Item):
-    return {"message": "Item created", "data": item.model_dump()}
-
-
 # 安全限制：僅允許存取 .html 與 .css 檔案
 
 class RestrictedStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope) -> Response:
+        normalized_path = os.path.normpath(path)
+        parts = normalized_path.split(os.sep)
+        if any(part.startswith(".") and part != "." for part in parts):
+            raise HTTPException(status_code=403, detail="Access denied")
+        team_route = parts[0] == "teams" and (
+            len(parts) == 1 or (len(parts) == 2 and not os.path.splitext(parts[1])[1])
+        )
+        if normalized_path in {"repository", os.path.join("repository", "team")} or team_route:
+            path = "index.html"
         ext = os.path.splitext(path)[1].lower()
         # 定義允許的副檔名集合
         allowed_extensions = {".html", ".css", ".js", ".json", ".svg", ".png", ".jpg", ""}
@@ -111,9 +110,11 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DBS_DIR = os.path.dirname(APP_DIR)                      
 PARENT_DIR = os.path.dirname(DBS_DIR)
 
-public_directory = os.path.join(PARENT_DIR, "webui-lab")
+public_directory = os.getenv("PUBLIC_DIRECTORY") or os.path.join(PARENT_DIR, "webui-lab")
 
-if os.path.exists(public_directory):
+if os.path.isdir(public_directory):
     app.mount("/", RestrictedStaticFiles(directory=public_directory, html=True), name="static")
+elif os.getenv("PUBLIC_DIRECTORY"):
+    raise RuntimeError(f"PUBLIC_DIRECTORY is not a directory: {public_directory}")
 else:
     print(f"Warning: Public directory '{public_directory}' not found.")

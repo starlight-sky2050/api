@@ -1,10 +1,11 @@
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models.asset import Asset
 from app.models.team_asset import TeamAsset
+from app.models.user_team import UserTeam
 from app.core.permissions import ASSET_DOWNLOAD, check_team_permission
 
 
@@ -15,12 +16,48 @@ class AssetRepository:
     def get_all(self) -> list[Asset]:
         return list(self.session.scalars(select(Asset).order_by(Asset.aid)).all())
 
+    def get_visible(self, user_id: int) -> list[Asset]:
+        shared = select(TeamAsset.aid).join(UserTeam, UserTeam.tid == TeamAsset.tid).where(UserTeam.uid == user_id)
+        statement = select(Asset).where(or_(Asset.owner_id == user_id, Asset.aid.in_(shared))).order_by(Asset.aid)
+        return list(self.session.scalars(statement))
+
     def get_by_id(self, aid: int) -> Asset | None:
         return self.session.get(Asset, aid)
 
     def can_team_member_download(self, aid: int, user_id: int) -> bool:
-        team_ids = self.session.scalars(select(TeamAsset.tid).where(TeamAsset.aid == aid))
-        return any(check_team_permission(self.session, user_id, tid, ASSET_DOWNLOAD) for tid in team_ids)
+        return aid in self.get_team_downloadable_ids([aid], user_id)
+
+    def get_team_downloadable_ids(self, aids: list[int], user_id: int) -> set[int]:
+        if not aids:
+            return set()
+        rows = self.session.execute(
+            select(TeamAsset.aid, UserTeam)
+            .join(UserTeam, UserTeam.tid == TeamAsset.tid)
+            .where(TeamAsset.aid.in_(aids), UserTeam.uid == user_id)
+        ).all()
+        return {
+            aid for aid, member in rows
+            if check_team_permission(self.session, user_id, member.tid, ASSET_DOWNLOAD)
+        }
+
+    def is_shared_with_member(self, aid: int, user_id: int) -> bool:
+        statement = (
+            select(TeamAsset.aid)
+            .join(UserTeam, UserTeam.tid == TeamAsset.tid)
+            .where(TeamAsset.aid == aid, UserTeam.uid == user_id)
+        )
+        return bool(self.session.scalar(select(statement.exists())))
+
+    def can_edit_tags(self, asset: Asset, user_id: int) -> bool:
+        if asset.owner_id == user_id:
+            return True
+        statement = (
+            select(TeamAsset.aid)
+            .join(UserTeam, UserTeam.tid == TeamAsset.tid)
+            .where(TeamAsset.aid == asset.aid, UserTeam.uid == user_id,
+                   or_(UserTeam.is_owner.is_(True), UserTeam.is_sub_admin.is_(True)))
+        )
+        return bool(self.session.scalar(select(statement.exists())))
 
     def create(self, asset_data: dict[str, Any], owner_id: int) -> Asset:
         asset = Asset(**asset_data, owner_id=owner_id)

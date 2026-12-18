@@ -21,3 +21,17 @@ class TagResponse(BaseModel):
     tgid: int
     tag_name: str
     tag_type: str | None
+
+
+class CustomTagCreate(BaseModel):
+    tag_name: str = Field(min_length=1, max_length=100)
+    aid: int | None = Field(default=None, gt=0)
+
+
+class AvailableCustomTag(TagResponse):
+    is_personal: bool
+
+
+class AvailableTags(BaseModel):
+    system_tags: list[TagResponse]
+    custom_tags: list[AvailableCustomTag]

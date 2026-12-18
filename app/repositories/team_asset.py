@@ -1,4 +1,3 @@
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -28,11 +27,3 @@ class TeamAssetRepository:
         self.session.delete(team_asset)
         self.session.commit()
         return True
-
-    def get_team_assets(self, tid: int) -> list[TeamAsset]:
-        statement = (
-            select(TeamAsset)
-            .where(TeamAsset.tid == tid)
-            .order_by(TeamAsset.aid)
-        )
-        return list(self.session.scalars(statement).all())

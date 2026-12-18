@@ -12,23 +12,6 @@ from app.repositories.team_asset import TeamAssetRepository
 from app.schemas.team_asset import TeamAssetResponse
 
 router = APIRouter(prefix="/api/team-assets", tags=["team-assets"])
-team_router = APIRouter(prefix="/api/teams", tags=["team-assets"])
-
-
-@router.get("/{tid}", response_model=list[TeamAssetResponse])
-def get_team_assets(
-    tid: int,
-    session: Session = Depends(get_db_session),
-    current_user: UserProfile = Depends(get_current_user),
-) -> list[TeamAssetResponse]:
-    if TeamRepository(session).get_by_id(tid) is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Team not found",
-        )
-    if not check_team_permission(session, current_user["id"], tid):
-        raise HTTPException(status_code=403, detail="Permission denied")
-    return TeamAssetRepository(session).get_team_assets(tid)
 
 
 @router.post(
@@ -67,11 +50,6 @@ def add_asset_to_team(
 
 @router.delete(
     "/{tid}/{aid}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    response_class=Response,
-)
-@team_router.delete(
-    "/{tid}/assets/{aid}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
 )

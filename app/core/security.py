@@ -1,5 +1,6 @@
 from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 import jwt
 from fastapi import Depends, HTTPException, Request, status
@@ -11,6 +12,35 @@ from app.core.db import get_db_session
 from app.repositories.member import MemberRepository, UserProfile
 
 JWT_ISSUER = "wke-api-users"
+
+
+def _validate_cookie_origin(request: Request) -> None:
+    origins = request.headers.getlist("origin")
+    if len(origins) != 1:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid request origin")
+
+    try:
+        origin = urlsplit(origins[0])
+        request_url = request.url
+        defaults = {"http": 80, "https": 443}
+        valid = (
+            origin.scheme in defaults
+            and origin.scheme == request_url.scheme
+            and origin.hostname is not None
+            and origin.hostname == request_url.hostname
+            and origin.username is None
+            and origin.password is None
+            and not origin.path
+            and not origin.query
+            and not origin.fragment
+            and (origin.port if origin.port is not None else defaults[origin.scheme])
+            == (request_url.port if request_url.port is not None else defaults[origin.scheme])
+        )
+    except ValueError:
+        valid = False
+
+    if not valid:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid request origin")
 
 
 def _jwt_secret() -> str:
@@ -47,6 +77,8 @@ def _get_user_id(request: Request) -> int:
         token = credentials.strip()
     else:
         token = request.cookies.get("access_token", "")
+        if token and request.method not in {"GET", "HEAD", "OPTIONS"}:
+            _validate_cookie_origin(request)
 
     if not token:
         raise _unauthorized()

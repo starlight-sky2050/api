@@ -27,16 +27,16 @@ class AssetTagRepository:
         self.session.commit()
         return result.rowcount > 0
 
-    def get_tags_by_asset(self, aid: int) -> list[dict[str, int | str | None]]:
+    def get_tags_by_assets(self, aids: list[int]) -> dict[int, list[Tag]]:
+        if not aids:
+            return {}
         statement = (
-            select(
-                AssetTag.aid,
-                AssetTag.tgid,
-                Tag.tag_name,
-                Tag.tag_type,
-            )
+            select(AssetTag.aid, Tag)
             .join(Tag, Tag.tgid == AssetTag.tgid)
-            .where(AssetTag.aid == aid)
-            .order_by(AssetTag.tgid)
+            .where(AssetTag.aid.in_(aids))
+            .order_by(AssetTag.aid, Tag.tgid)
         )
-        return [dict(row) for row in self.session.execute(statement).mappings().all()]
+        result: dict[int, list[Tag]] = {}
+        for aid, tag in self.session.execute(statement):
+            result.setdefault(aid, []).append(tag)
+        return result

@@ -1,4 +1,22 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class TeamMemberResponse(BaseModel):
+    tid: int
+    team_name: str
+    uid: int
+    username: str | None
+    display_name: str | None
+    email: str | None
+    avatar_url: str | None
+    is_owner: bool
+    joined_at: datetime | None
+    is_sub_admin: bool
+    can_download: bool
+    can_upload: bool
+    can_delete: bool
 
 
 class JoinTeamRequest(BaseModel):

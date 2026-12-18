@@ -1,63 +1,78 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db_session
-from app.core.permissions import TEAM_SUB_ADMIN, check_team_permission
+from app.core.permissions import ASSET_UPLOAD, TEAM_SUB_ADMIN, check_team_permission
 from app.core.security import get_current_user
 from app.models.team import Team
 from app.models.user_team import UserTeam
 from app.repositories.member import UserProfile
 from app.repositories.team import TeamRepository
 from app.repositories.team_member import TeamMemberRepository
-from app.schemas.team import TeamCreate, TeamResponse, TeamUpdate
+from app.schemas.team import TeamResponse
 from app.schemas.team_member import JoinTeamRequest, TeamPermissions
+from app.services.avatar import avatar_url, read_avatar, replace_avatar
 
 router = APIRouter(prefix="/api/teams", tags=["teams"])
 
 
 @router.post("", response_model=TeamResponse, status_code=status.HTTP_201_CREATED)
 def create_team(
-    team: TeamCreate,
+    team_name: str = Form(..., max_length=100),
+    description: str | None = Form(None, max_length=500),
+    avatar: UploadFile | None = File(None),
     session: Session = Depends(get_db_session),
     current_user: UserProfile = Depends(get_current_user),
 ) -> TeamResponse:
-    return TeamRepository(session).create(team.model_dump(), current_user["id"])
+    if not team_name.strip():
+        raise HTTPException(status_code=422, detail="Team name must not be empty")
+    avatar_data = read_avatar(avatar) if avatar is not None else None
+    created = TeamRepository(session).create(
+        {"team_name": team_name, "description": description}, current_user["id"],
+        commit=avatar_data is None,
+    )
+    signed_avatar = None
+    if avatar_data is not None:
+        signed_avatar = replace_avatar(session, created, f"avatars/teams/{created.tid}", avatar_data)
+    return visible_team(session, created, current_user["id"], signed_avatar_url=signed_avatar)
 
 
 @router.get("", response_model=list[TeamResponse])
 def get_teams(
+    response: Response,
     session: Session = Depends(get_db_session),
     current_user: UserProfile = Depends(get_current_user),
 ) -> list[TeamResponse]:
-    return [
-        visible_team(session, team, current_user["id"], member_count)
-        for team, member_count in TeamRepository(session).get_my_teams(current_user["id"])
-    ]
+    response.headers["Cache-Control"] = "private, no-store"
+    results = []
+    for row, member in TeamRepository(session).get_my_teams(current_user["id"]):
+        result = TeamResponse.model_validate(row)
+        result.is_owner = member.is_owner
+        result.is_sub_admin = member.is_sub_admin
+        result.can_upload = member.is_owner or member.is_sub_admin or member.can_upload
+        result.avatar_url = avatar_url(row["avatar_object_key"])
+        if not (member.is_owner or member.is_sub_admin):
+            result.invite_code = None
+        results.append(result)
+    return results
 
 
-def visible_team(session: Session, team: Team, uid: int, member_count: int | None = None) -> TeamResponse:
+def visible_team(
+    session: Session, team: Team, uid: int, member_count: int | None = None,
+    signed_avatar_url: str | None = None,
+) -> TeamResponse:
     result = TeamResponse.model_validate(team)
     result.member_count = member_count
+    result.can_upload = check_team_permission(session, uid, team.tid, ASSET_UPLOAD)
+    member = session.get(UserTeam, (uid, team.tid))
+    result.is_owner = bool(member and member.is_owner)
+    result.is_sub_admin = bool(member and member.is_sub_admin)
+    result.avatar_url = signed_avatar_url or avatar_url(team.avatar_object_key)
     if not check_team_permission(session, uid, team.tid, TEAM_SUB_ADMIN):
         result.invite_code = None
     return result
-
-
-@router.get("/{tid}/members/{target_uid}/permissions", response_model=TeamPermissions)
-def get_member_permissions(
-    tid: int,
-    target_uid: int,
-    session: Session = Depends(get_db_session),
-    current_user: UserProfile = Depends(get_current_user),
-) -> UserTeam:
-    if not check_team_permission(session, current_user["id"], tid):
-        raise HTTPException(status_code=403, detail="Permission denied")
-    target = session.get(UserTeam, (target_uid, tid))
-    if target is None:
-        raise HTTPException(status_code=404, detail="Team member not found")
-    return target
 
 
 @router.put("/{tid}/members/{target_uid}/permissions", response_model=TeamPermissions)
@@ -122,38 +137,46 @@ def join_team(
     return {"detail": "成功加入團隊", "tid": team.tid}
 
 
-@router.get("/{tid}", response_model=TeamResponse)
-def get_team(
-    tid: int,
-    session: Session = Depends(get_db_session),
-    current_user: UserProfile = Depends(get_current_user),
-) -> TeamResponse:
-    repository = TeamRepository(session)
-    team = repository.get_by_id(tid)
-    if team is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team not found")
-    if not repository.is_member(tid, current_user["id"]):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permission denied")
-    return visible_team(session, team, current_user["id"])
+async def team_update_fields(request: Request) -> set[str]:
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type and content_type not in {"multipart/form-data", "application/x-www-form-urlencoded"}:
+        raise HTTPException(status_code=415, detail="Expected form data")
+    return set((await request.form()).keys())
 
 
 @router.patch("/{tid}", response_model=TeamResponse)
 def update_team(
     tid: int,
-    team: TeamUpdate,
+    team_name: str | None = Form(None, max_length=100),
+    description: str | None = Form(None, max_length=500),
+    avatar: UploadFile | None = File(None),
+    fields: set[str] = Depends(team_update_fields),
     session: Session = Depends(get_db_session),
     current_user: UserProfile = Depends(get_current_user),
 ) -> TeamResponse:
     if TeamRepository(session).get_by_id(tid) is None:
         raise HTTPException(status_code=404, detail="Team not found")
-    if not check_team_permission(session, current_user["id"], tid, TEAM_SUB_ADMIN):
+    member = session.scalar(select(UserTeam).where(
+        UserTeam.uid == current_user["id"], UserTeam.tid == tid,
+    ).with_for_update())
+    if member is None or not (member.is_owner or member.is_sub_admin):
         raise HTTPException(status_code=403, detail="Permission denied")
-    updated_team = TeamRepository(session).update(
-        tid, team.model_dump(exclude_unset=True)
-    )
-    if updated_team is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team not found")
-    return updated_team
+    team = session.scalar(select(Team).where(Team.tid == tid).with_for_update())
+    if team is None:
+        raise HTTPException(status_code=404, detail="Team not found")
+    if "team_name" in fields and (team_name is None or not team_name.strip()):
+        raise HTTPException(status_code=422, detail="Team name must not be empty")
+    avatar_data = read_avatar(avatar) if avatar is not None else None
+    if team_name is not None:
+        team.team_name = team_name
+    if "description" in fields:
+        team.description = description
+    signed_avatar = None
+    if avatar_data is not None:
+        signed_avatar = replace_avatar(session, team, f"avatars/teams/{tid}", avatar_data)
+    else:
+        session.commit()
+    return visible_team(session, team, current_user["id"], signed_avatar_url=signed_avatar)
 
 
 @router.delete("/{tid}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)

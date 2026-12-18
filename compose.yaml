@@ -1,0 +1,29 @@
+services:
+  api:
+    build:
+      context: .
+    env_file:
+      - path: ${API_ENV_FILE:-.env.docker}
+        format: raw
+    ports:
+      - "127.0.0.1:${API_PORT:-7777}:7777"
+    volumes:
+      - type: bind
+        source: ../webui-lab
+        target: /srv/webui
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - form
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+networks:
+  form:
+    external: true
+    name: form-api-network

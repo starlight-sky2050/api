@@ -112,6 +112,37 @@ class AssetUpdateTests(unittest.TestCase):
         with patch.object(asset_router, "generate_presigned_thumbnail_url", return_value="https://example.test/cover"):
             self.assertEqual(asset_router.asset_with_tags(self.created, {}).thumbnail_url, "https://example.test/cover")
 
+    def test_creation_uses_frontend_model_statistics(self):
+        def add(created):
+            created.aid = 12
+            created.created_at = datetime.now(timezone.utc)
+            self.created = created
+
+        self.session = SimpleNamespace(add=add, commit=lambda: None, refresh=lambda _: None)
+        with (
+            patch.object(asset_router.UserRepository, "get_by_id", return_value=SimpleNamespace(id=7)),
+            patch.object(asset_router, "analyze_asset", return_value={
+                "poly_count": 0, "tri_count": 0, "vert_count": 0,
+                "texture_resolution": None, "is_pot": False,
+            }),
+            patch.object(asset_router, "generate_low_poly_preview", return_value=None),
+            patch.object(asset_router, "upload_file_to_s3"),
+        ):
+            response = self.client.post("/api/assets", data={
+                "asset_name": "Meshopt",
+                "poly_count": "4",
+                "tri_count": "8",
+                "vert_count": "22",
+                "texture_resolution": "512x4096",
+            }, files={"file": ("model.glb", b"model", "model/gltf-binary")})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(
+            (self.created.poly_count, self.created.tri_count, self.created.vert_count),
+            (4, 8, 22),
+        )
+        self.assertEqual(self.created.texture_resolution, "512x4096")
+        self.assertTrue(self.created.is_pot)
+
 
 if __name__ == "__main__":
     unittest.main()

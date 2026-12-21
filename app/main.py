@@ -66,15 +66,16 @@ app.include_router(tag.router) # 註冊 tags 路由
 
 # api路徑
 
-@app.get("/health")
-@app.get("/api/health")
+@app.get("/health", include_in_schema=False)
+@app.get("/api/health", tags=["system"])
 def health_check():
     return {"status": "ok"}
 
-@app.get("/version")
-@app.get("/api/version")
+@app.get("/version", include_in_schema=False)
+@app.get("/api/version", tags=["system"])
 def version_check():
     return {"version": "0.1.0"}
+
 
 # 安全限制：僅允許存取 .html 與 .css 檔案
 
@@ -87,7 +88,12 @@ class RestrictedStaticFiles(StaticFiles):
         team_route = parts[0] == "teams" and (
             len(parts) == 1 or (len(parts) == 2 and not os.path.splitext(parts[1])[1])
         )
-        if normalized_path in {"repository", os.path.join("repository", "team")} or team_route:
+        asset_route = (
+            parts[0] == "assets"
+            and len(parts) == 2
+            and parts[1].isdigit()
+        )
+        if normalized_path in {"repository", os.path.join("repository", "team")} or team_route or asset_route:
             path = "index.html"
         ext = os.path.splitext(path)[1].lower()
         # 定義允許的副檔名集合

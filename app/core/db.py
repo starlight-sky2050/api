@@ -43,10 +43,6 @@ def _get_session_factory() -> sessionmaker[Session]:
 def create_db_tables() -> None:
     """Create the registered ORM tables if they do not already exist."""
 
-    inspector = inspect(_get_engine())
-    if inspector.has_table("user_teams"):
-        raise RuntimeError("Legacy user_teams table detected; run alembic upgrade head before starting the API")
-
     from app.models.asset import Asset
     from app.models.asset_tag import AssetTag
     from app.models.member import Member

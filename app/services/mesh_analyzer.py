@@ -11,7 +11,7 @@ from scipy.spatial import cKDTree
 
 logger = logging.getLogger(__name__)
 
-MODEL_FORMATS = {".glb", ".gltf", ".obj", ".stl", ".ply"}
+MODEL_FORMATS = {".glb", ".obj", ".stl", ".ply"}
 PREVIEW_MODEL_FORMATS = {".glb", ".obj", ".stl", ".ply"}
 IMAGE_FORMATS = {".png", ".jpg", ".jpeg", ".webp", ".tga"}
 
